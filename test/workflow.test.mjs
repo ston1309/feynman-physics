@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { randomBytes, randomUUID } from 'node:crypto'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { once } from 'node:events'
+import { test } from 'node:test'
+
+function waveFixture() {
+  const rate = 8000
+  const length = rate * 2
+  const wave = Buffer.alloc(44 + length)
+  wave.write('RIFF', 0)
+  wave.writeUInt32LE(36 + length, 4)
+  wave.write('WAVEfmt ', 8)
+  wave.writeUInt32LE(16, 16)
+  wave.writeUInt16LE(1, 20)
+  wave.writeUInt16LE(1, 22)
+  wave.writeUInt32LE(rate, 24)
+  wave.writeUInt32LE(rate * 2, 28)
+  wave.writeUInt16LE(2, 32)
+  wave.writeUInt16LE(16, 34)
+  wave.write('data', 36)
+  wave.writeUInt32LE(length, 40)
+  for (let i = 0; i < rate; i++) wave.writeInt16LE(Math.round(500 * Math.sin(i * 2 * Math.PI * 440 / rate)), 44 + i * 2)
+  return wave
+}
+
+test('students submit private audio and receive a persistent admin review', { timeout: 20000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'feynman-test-'))
+  const password = randomBytes(18).toString('hex')
+  let processHandle
+  async function stop() {
+    if (!processHandle || processHandle.exitCode !== null) return
+    const stopped = once(processHandle, 'exit')
+    processHandle.kill()
+    await stopped
+  }
+  t.after(async () => {
+    await stop()
+    await rm(directory, { recursive: true, force: true })
+  })
+
+  async function start() {
+    processHandle = spawn(process.execPath, ['server/index.mjs'], {
+      env: { ...process.env, HOST: '127.0.0.1', PORT: '0', DATA_DIR: directory, ADMIN_USERNAME: 'admin', ADMIN_PASSWORD: password },
+    })
+    processHandle.stderr.resume()
+    return new Promise((resolve, reject) => {
+      let output = ''
+      processHandle.stdout.on('data', data => {
+        output += data.toString()
+        const match = output.match(/http:\/\/127\.0\.0\.1:\d+/)
+        if (match) resolve(match[0])
+      })
+      processHandle.once('error', reject)
+      processHandle.once('exit', code => reject(new Error(`Test server exited with code ${code}`)))
+    })
+  }
+  let origin = await start()
+  const request = (path, { token, body, method = 'GET', headers } = {}) => {
+    const binary = Buffer.isBuffer(body)
+    return fetch(origin + '/api/v1' + path, {
+      method, headers: { ...(body ? { 'Content-Type': binary ? 'audio/wav' : 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers },
+      body: binary || body === undefined ? body : JSON.stringify(body),
+    })
+  }
+  const json = async (path, options, status = 200) => {
+    const response = await request(path, options)
+    assert.equal(response.status, status)
+    return response.json()
+  }
+  const authenticate = (action, username, extra = {}) => json(`/auth/${action}`, {
+    method: 'POST', body: { username, password, client: 'native', ...extra },
+  })
+  const { token: student } = await authenticate('register', 'student_one', { name: '同学一', role: 'admin' })
+  const { token: other } = await authenticate('register', 'student_two', { name: '同学二' })
+  const { token: admin } = await authenticate('login', 'admin')
+  assert.equal((await request('/admin/recordings', { token: student })).status, 403)
+  const chapters = await json('/chapters')
+  assert.equal(chapters.length, 6)
+  assert.equal(chapters.reduce((total, item) => total + item.count, 0), 86)
+  const card = await json('/cards/draw?chapterId=1')
+  assert.equal(card.chapterId, 1)
+  assert.notEqual((await json(`/cards/draw?chapterId=1&exclude=${card.id}`)).id, card.id)
+  const reference = await json('/cards/source-19/reference')
+  assert.match(reference.reference, /音叉/)
+  assert.equal((await fetch(origin + '/source-images/%E4%B8%8A%E5%86%8C/image14.jpeg')).status, 200)
+  const add = { chapterId: 1, section: '声音是什么', title: '测试知识卡', prompt: '解释音叉怎样发声。', points: ['振动'] }
+  await json('/cards', { token: student, method: 'POST', body: add }, 403)
+  const custom = await json('/cards', { token: admin, method: 'POST', body: add }, 201)
+  assert.equal((await json('/cards?q=测试知识卡'))[0].id, custom.id)
+
+  const audio = waveFixture()
+  const upload = { token: student, method: 'POST', body: audio, headers: { 'Idempotency-Key': randomUUID() } }
+  const route = `/recordings?cardId=${card.id}&duration=1`
+  const record = await json(route, upload, 201)
+  assert.equal((await json(route, upload, 201)).id, record.id)
+  assert.equal((await json('/recordings', { token: student })).total, 1)
+  assert.equal((await json('/recordings', { token: other })).total, 0)
+  const audioRoute = `/recordings/${record.id}/audio`
+  assert.equal((await request(audioRoute)).status, 401)
+  assert.equal((await request(audioRoute, { token: other })).status, 404)
+  const range = await request(audioRoute, { token: admin, headers: { Range: 'bytes=0-43' } })
+  assert.equal(range.status, 206)
+  assert.deepEqual(Buffer.from(await range.arrayBuffer()), audio.subarray(0, 44))
+  const review = { mastery: 'partial', accuracy: 4, clarity: 5, transfer: 2, feedback: '请再用一个生活例子说明。' }
+  await json(`/admin/recordings/${record.id}/review`, { token: admin, method: 'PUT', body: review })
+
+  await stop()
+  origin = await start()
+  const result = await json('/recordings?status=reviewed', { token: student })
+  assert.equal(result.items[0].feedback, review.feedback)
+  assert.equal(result.items[0].mastery, 'partial')
+  assert.equal((await json('/admin/recordings?status=pending', { token: admin })).total, 0)
+  assert.equal((await json('/cards?q=测试知识卡'))[0].id, custom.id)
+})

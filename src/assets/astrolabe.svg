@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="brass" x1="13" y1="8" x2="49" y2="59" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff0b9"/>
+      <stop offset=".32" stop-color="#d4aa65"/>
+      <stop offset=".63" stop-color="#87572d"/>
+      <stop offset="1" stop-color="#edc689"/>
+    </linearGradient>
+    <linearGradient id="bevel" x1="19" y1="12" x2="44" y2="52" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffedb6"/>
+      <stop offset=".52" stop-color="#c9924d"/>
+      <stop offset="1" stop-color="#694023"/>
+    </linearGradient>
+    <radialGradient id="dial" cx=".34" cy=".23" r=".8">
+      <stop stop-color="#624329"/>
+      <stop offset=".58" stop-color="#35241e"/>
+      <stop offset="1" stop-color="#1c1219"/>
+    </radialGradient>
+  </defs>
+  <circle cx="32" cy="34" r="29" fill="#0b0710"/>
+  <circle cx="32" cy="32" r="28" fill="url(#brass)" stroke="#583820"/>
+  <circle cx="32" cy="32" r="24.5" fill="url(#dial)" stroke="#704829" stroke-width="1.2"/>
+  <circle cx="32" cy="32" r="21.5" fill="none" stroke="#9c713d" stroke-width="1" stroke-dasharray="1 2.75"/>
+  <circle cx="32" cy="32" r="16.3" fill="none" stroke="#a77b49" stroke-width=".9"/>
+  <path d="M32 13v38M13 32h38M19 19l26 26m0-26L19 45" fill="none" stroke="#bd9257" stroke-width=".8" opacity=".65"/>
+  <path d="M32 10l4.3 17.7L54 32l-17.7 4.3L32 54l-4.3-17.7L10 32l17.7-4.3z" fill="#160d11" transform="translate(0 1.5)"/>
+  <path d="M32 10l4.3 17.7L54 32l-17.7 4.3L32 54l-4.3-17.7L10 32l17.7-4.3z" fill="url(#bevel)" stroke="#edc886" stroke-width=".8" stroke-linejoin="round"/>
+  <path d="M32 10v22L10 32l17.7-4.3zM32 32h22l-17.7 4.3L32 54z" fill="#fff2c6" opacity=".46"/>
+  <path d="M32 10v22l22 0M32 32v22M32 32H10" fill="none" stroke="#87592e" stroke-width=".75"/>
+  <circle cx="32" cy="32" r="3.2" fill="#6d452b" stroke="#f2cd88" stroke-width="1.25"/>
+  <circle cx="31.5" cy="31.4" r="1" fill="#fff0bc"/>
+</svg>

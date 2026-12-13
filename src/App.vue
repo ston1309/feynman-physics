@@ -1,0 +1,209 @@
+<script setup>
+import { computed, onMounted, ref } from 'vue'
+import {
+  BookOpen, ClipboardCheck, LogIn, LogOut, Mic, Plus, Search, Shuffle, Sparkle, X,
+} from 'lucide-vue-next'
+import { api, chapterNumber } from './api'
+import AuthDialog from './AuthDialog.vue'
+import DrawTable from './DrawTable.vue'
+import MeteorBackdrop from './MeteorBackdrop.vue'
+import ZodiacWheel from './ZodiacWheel.vue'
+import solarSeal from './assets/solar-seal.png'
+import NewCardDialog from './NewCardDialog.vue'
+import PracticeDialog from './PracticeDialog.vue'
+import RecordsPanel from './RecordsPanel.vue'
+
+const chapters = ref([])
+const cards = ref([])
+const user = ref(null)
+const page = ref('home')
+const chapter = ref(null)
+const range = ref('')
+const query = ref('')
+const card = ref(null)
+const lastDrawn = ref('')
+const auth = ref(false)
+const newCard = ref(false)
+const loading = ref(true)
+const drawing = ref(false)
+const turning = ref(null)
+const error = ref('')
+const notice = ref('')
+const total = computed(() => chapters.value.reduce((count, item) => count + item.count, 0))
+const currentChapter = computed(() => chapters.value.find(item => item.id === chapter.value))
+const nav = [
+  { id: 'home', title: '抽卡练习' },
+  { id: 'library', title: '章节卡库' },
+  { id: 'records', title: '我的讲解' },
+]
+const headings = {
+  records: ['我的讲解', '回听自己的讲解，查看掌握程度和管理员反馈。'],
+  admin: ['讲解评阅', '听学生讲解，记录概念理解、表达与应用情况。'],
+}
+const cardGroups = computed(() => {
+  const result = new Map()
+  const term = query.value.trim().toLowerCase()
+  for (const item of cards.value) {
+    if (chapter.value && item.chapterId !== chapter.value) continue
+    if (term && !`${item.title} ${item.section} ${item.prompt}`.toLowerCase().includes(term)) continue
+    const key = `${item.chapterId}:${item.section}`
+    if (!result.has(key)) result.set(key, { chapterId: item.chapterId, section: item.section, cards: [] })
+    result.get(key).cards.push(item)
+  }
+  return [...result.values()]
+})
+
+async function loadCatalog() {
+  loading.value = true
+  error.value = ''
+  try { [chapters.value, cards.value] = await Promise.all([api('/chapters'), api('/cards')]) }
+  catch (err) { error.value = err.message }
+  finally { loading.value = false }
+}
+onMounted(async () => {
+  await Promise.all([loadCatalog(), api('/session')
+    .then(result => { user.value = result.user })
+    .catch(() => { notice.value = '暂时无法读取登录状态。' })])
+})
+
+let navigationVersion = 0
+function navigate(destination, chapterId = null) {
+  navigationVersion++
+  page.value = destination
+  chapter.value = chapterId
+  query.value = ''
+  notice.value = ''
+  window.scrollTo({ top: 0 })
+}
+async function draw(slot = null) {
+  if (drawing.value) return
+  const version = navigationVersion
+  const table = page.value === 'home'
+  const id = table ? range.value : chapter.value
+  const params = new URLSearchParams({ exclude: lastDrawn.value })
+  if (id) params.set('chapterId', id)
+  drawing.value = true
+  turning.value = table ? slot : null
+  notice.value = ''
+  try {
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const flip = table && !reducedMotion ? new Promise(resolve => setTimeout(resolve, 320)) : null
+    const [nextCard] = await Promise.all([api(`/cards/draw?${params}`), flip])
+    if (version === navigationVersion) {
+      card.value = nextCard
+      lastDrawn.value = nextCard.id
+    }
+  } catch (err) { if (version === navigationVersion) notice.value = err.message }
+  finally {
+    drawing.value = false
+    turning.value = null
+  }
+}
+async function logout() {
+  try {
+    await api('/auth/logout', { method: 'POST' })
+    user.value = null
+    if (page.value === 'admin') navigate('home')
+  } catch (err) { notice.value = err.message }
+}
+function signedIn(account) {
+  user.value = account
+  auth.value = false
+  if (account.role === 'admin' && !card.value) navigate('admin')
+}
+function submitted() {
+  card.value = null
+  navigate('records')
+}
+async function cardSaved(created) {
+  newCard.value = false
+  navigate('library', created.chapterId)
+  await loadCatalog()
+  if (!error.value) notice.value = '卡片已发布。'
+}
+</script>
+
+<template>
+  <div class="shell">
+    <div class="workspace">
+      <header class="topbar">
+        <button type="button" class="brand" @click="navigate('home')">
+          <img class="brand-icon" :src="solarSeal" alt="" width="36" height="36" /><strong>费曼物理</strong>
+        </button>
+        <nav class="top-nav" aria-label="主导航">
+          <button v-for="item in nav" :key="item.id" type="button" :aria-current="page === item.id ? 'page' : undefined" @click="navigate(item.id)">{{ item.title }}</button>
+        </nav>
+        <div class="top-actions">
+          <button v-if="user?.role === 'admin'" type="button" class="button secondary compact" :aria-current="page === 'admin' ? 'page' : undefined" @click="navigate('admin')"><ClipboardCheck :size="17" /> 评阅</button>
+          <template v-if="user">
+            <div class="identity"><span class="avatar">{{ user.name.slice(0, 1) }}</span><strong>{{ user.name }}</strong></div>
+            <button type="button" class="icon-button" aria-label="退出登录" @click="logout"><LogOut :size="18" /></button>
+          </template>
+          <button v-else class="button secondary compact" type="button" @click="auth = true"><LogIn :size="16" /> 登录</button>
+        </div>
+      </header>
+
+      <main class="main" :class="{ 'home-main': page === 'home' }">
+        <p v-if="notice" class="notice" role="status">{{ notice }} <button type="button" class="icon-button" aria-label="关闭提示" @click="notice = ''"><X :size="16" /></button></p>
+        <template v-if="page === 'home'">
+          <div class="zodiac-background" aria-hidden="true"><ZodiacWheel /><MeteorBackdrop /></div>
+          <DrawTable v-model="range" :chapters="chapters" :busy="drawing" :disabled="loading || !total" :turning="turning" @draw="draw" />
+          <section class="chapter-section" aria-labelledby="chapter-title">
+            <div class="section-heading"><h2 id="chapter-title">按章节选卡</h2><span v-if="total" class="total-label">{{ chapters.length }} 章 · {{ total }} 张卡</span></div>
+            <p v-if="loading" class="loading" role="status">正在读取章节…</p>
+            <p v-else-if="error" class="error" role="alert">{{ error }} <button type="button" class="text-button" @click="loadCatalog">重试</button></p>
+            <div v-else class="chapter-grid">
+              <button v-for="item in chapters" :key="item.id" type="button" class="chapter-tile" :class="`chapter-${item.id}`" @click="navigate('library', item.id)">
+                <span class="chapter-art" aria-hidden="true"></span>
+                <strong>{{ item.title }}</strong>
+                <span class="chapter-count">第{{ chapterNumber(item.id) }}章 · {{ item.count }} 张卡</span>
+              </button>
+            </div>
+          </section>
+        </template>
+
+        <template v-else-if="page === 'library'">
+          <div class="page-heading page-actions">
+            <div><h1>{{ currentChapter?.title || '章节卡库' }}</h1><p>选一张卡片，练习用自己的话解释物理概念。</p></div>
+            <div class="page-buttons">
+              <button v-if="user?.role === 'admin'" type="button" class="button secondary" @click="newCard = true"><Plus :size="18" /> 添加卡片</button>
+              <button type="button" class="button primary" :disabled="drawing || loading || !total" @click="draw()"><Shuffle :size="17" /> 在此范围抽卡</button>
+            </div>
+          </div>
+          <div class="library-toolbar">
+            <label class="search-box"><Search :size="19" /><input v-model="query" type="search" aria-label="搜索卡片" placeholder="搜索标题、课节或讲解任务" /></label>
+            <select v-model="chapter" aria-label="筛选章节"><option :value="null">全部章节</option><option v-for="item in chapters" :key="item.id" :value="item.id">第{{ chapterNumber(item.id) }}章 {{ item.title }}</option></select>
+            <span class="muted">{{ cardGroups.reduce((sum, group) => sum + group.cards.length, 0) }} 张卡片</span>
+          </div>
+          <p v-if="loading" class="loading">正在读取卡库…</p>
+          <p v-else-if="error" class="error" role="alert">{{ error }} <button type="button" class="text-button" @click="loadCatalog">重试</button></p>
+          <div v-else-if="!cardGroups.length" class="empty"><BookOpen :size="28" /><h3>没有找到匹配的卡片</h3><p>试试其他关键词，或选择全部章节。</p></div>
+          <section v-for="group in cardGroups" :key="`${group.chapterId}-${group.section}`" class="library-group">
+            <h2><span v-if="!chapter" class="chapter-tag">第{{ chapterNumber(group.chapterId) }}章</span>{{ group.section }}</h2>
+            <div class="library-grid">
+              <button v-for="item in group.cards" :key="item.id" type="button" class="library-card" :class="'chapter-' + item.chapterId" @click="card = item">
+                <span class="library-card-art" aria-hidden="true"><span class="chapter-art"></span></span>
+                <span class="library-card-title">{{ item.title }}</span>
+                <span class="library-card-prompt">{{ item.prompt }}</span>
+                <span class="library-card-flip" aria-hidden="true"><Sparkle :size="16" :stroke-width="1.4" /></span>
+              </button>
+            </div>
+          </section>
+        </template>
+
+        <template v-else>
+          <div class="page-heading page-actions">
+            <div><h1>{{ headings[page][0] }}</h1><p>{{ headings[page][1] }}</p></div>
+            <button v-if="page === 'admin' && user?.role === 'admin'" type="button" class="button primary" @click="newCard = true"><Plus :size="19" /> 添加知识卡</button>
+          </div>
+          <div v-if="!user" class="empty"><span class="round-icon"><Mic :size="24" /></span><h3>登录后查看讲解记录</h3><button class="button primary" type="button" @click="auth = true"><LogIn :size="17" /> 登录</button></div>
+          <RecordsPanel v-else :key="page" :admin="page === 'admin'" @browse="navigate('home')" />
+        </template>
+      </main>
+    </div>
+
+    <PracticeDialog v-if="card" :key="card.id" :card="card" :user="user" @close="card = null" @login="auth = true" @submitted="submitted" />
+    <AuthDialog v-if="auth" @close="auth = false" @authenticated="signedIn" />
+    <NewCardDialog v-if="newCard" :chapters="chapters" @close="newCard = false" @saved="cardSaved" />
+  </div>
+</template>
