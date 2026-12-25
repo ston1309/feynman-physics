@@ -4,6 +4,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Atom, CheckCircle2, Mic, Pencil, RefreshCw, Square, Upload, X } from 'lucide-vue-next'
 import { api, chapterNumber, durationLabel } from './api'
 import ReferencePane from './ReferencePane.vue'
+import { compactSpeech } from './speechAudio'
 
 const props = defineProps({ card: { type: Object, required: true }, user: { type: Object, default: null }, dailyDay: String })
 const emit = defineEmits(['close', 'login', 'submitted', 'daily-saved', 'edit'])
@@ -58,11 +59,15 @@ async function record() {
   resetClip()
   state.value = 'requesting'
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } })
     if (!mounted) return releaseMic()
     const mimeType = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus']
       .find(type => MediaRecorder.isTypeSupported(type))
-    recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
+    try {
+      recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 20000 })
+    } catch {
+      recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
+    }
     chunks = []
     recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data) }
     recorder.onstop = () => {
@@ -130,6 +135,8 @@ async function submit() {
   state.value = 'saving'
   error.value = ''
   try {
+    blob = await compactSpeech(blob, elapsed.value).catch(() => blob)
+    if (!mounted) return
     const params = new URLSearchParams({ duration: String(elapsed.value) })
     if (props.dailyDay) {
       const saved = await api(`/daily-cards/${props.dailyDay}/audio?${params}`, { method: 'PUT', body: blob })
