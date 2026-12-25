@@ -100,6 +100,7 @@ async function review() {
         <div><p class="dialog-eyebrow"><Mic :size="16" /> {{ admin ? active.studentName + ' · ' : '' }}{{ dateLabel(active.createdAt) }}</p><h2>{{ active.cardTitle }}</h2></div>
         <button class="icon-button" aria-label="关闭录音详情" type="button" @click="active = null"><X :size="20" /></button>
       </div>
+      <p v-if="admin && active.wechat" class="muted">微信号 {{ active.wechat }}</p>
       <audio :src="`${base}/recordings/${active.id}/audio`" controls preload="metadata"></audio>
       <ReferencePane v-if="admin" :card-id="active.cardId" />
       <form v-if="admin" class="form" @submit.prevent="review">

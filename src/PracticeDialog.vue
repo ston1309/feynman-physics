@@ -15,6 +15,7 @@ const elapsed = ref(0)
 const url = ref('')
 const error = ref('')
 const canRecord = computed(() => Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder))
+const uploadLabel = computed(() => props.dailyDay ? '上传录音解惑' : '上传录音')
 let stream, recorder, tick, start, blob, key
 let chunks = []
 let mounted = true
@@ -191,13 +192,13 @@ function close() {
           <audio :src="url" controls preload="metadata"></audio>
           <div class="record-actions">
             <button type="button" class="button secondary" :disabled="state === 'saving'" @click="resetClip"><RefreshCw :size="16" /> 重新录制</button>
-            <button type="button" class="button primary" :disabled="state === 'saving'" @click="submit">{{ state === 'saving' ? '正在提交…' : dailyDay ? (user ? '保存录音' : '上传录音') : '提交讲解' }}</button>
+            <button type="button" class="button primary" :disabled="state === 'saving'" @click="submit">{{ state === 'saving' ? '正在提交…' : dailyDay ? (user ? '保存录音' : uploadLabel) : '提交讲解' }}</button>
           </div>
         </template>
         <p v-else-if="state === 'requesting'" class="muted" role="status">正在准备音频…</p>
         <div v-else class="record-actions">
           <button v-if="canRecord" type="button" class="button primary" @click="record"><Mic :size="17" /> 开始录音</button>
-          <button type="button" class="button secondary" @click="user ? fileInput.click() : $emit('login')"><Upload :size="16" /> 上传录音</button>
+          <button type="button" class="button secondary" @click="user ? fileInput.click() : $emit('login')"><Upload :size="16" /> {{ uploadLabel }}</button>
           <span class="muted">最长 3 分钟</span>
         </div>
         <input ref="fileInput" type="file" accept="audio/*,.m4a,.webm,.mp4" hidden @change="selectFile" />

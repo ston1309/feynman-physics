@@ -12,7 +12,7 @@ function validDay(day) {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === day
 }
 
-export function mountDailyCards(api, { db, requireLogin, requireAdmin, apiError }) {
+export function mountDailyCards(api, { db, requireLogin, requireAdmin, apiError, saveRecording }) {
   function monthRange(req, res) {
     const today = dailyToday()
     const month = req.query.month ?? today.slice(0, 7)
@@ -40,22 +40,17 @@ export function mountDailyCards(api, { db, requireLogin, requireAdmin, apiError 
     if (error) return apiError(res, 415, error)
     const owner = req.user.id
     const now = new Date().toISOString()
-    db.exec('BEGIN IMMEDIATE')
-    let entry
-    try {
+    const saved = saveRecording(req, res, () => {
       db.prepare(`INSERT INTO daily_cards (user_id, day, content, updated_at) VALUES (?,?,'',?)
         ON CONFLICT(user_id, day) DO NOTHING`).run(owner, today, now)
-      db.prepare(`INSERT INTO daily_card_audio (user_id, day, audio, mime, duration, updated_at) VALUES (?,?,?,?,?,?)
+      return db.prepare(`INSERT INTO daily_card_audio (user_id, day, audio, mime, duration, updated_at) VALUES (?,?,?,?,?,?)
         ON CONFLICT(user_id, day) DO UPDATE SET audio=excluded.audio, mime=excluded.mime,
           duration=excluded.duration, updated_at=excluded.updated_at
         WHERE daily_card_audio.audio<>excluded.audio OR daily_card_audio.mime<>excluded.mime
-          OR daily_card_audio.duration<>excluded.duration`).run(owner, today, audio, mime, duration, now)
-      entry = db.prepare(`SELECT ${entryFields} ${entriesFrom} WHERE d.user_id=? AND d.day=?`).get(owner, today)
-      db.exec('COMMIT')
-    } catch (err) {
-      db.exec('ROLLBACK')
-      throw err
-    }
+          OR daily_card_audio.duration<>excluded.duration`).run(owner, today, audio, mime, duration, now).changes
+    })
+    if (!saved) return
+    const entry = db.prepare(`SELECT ${entryFields} ${entriesFrom} WHERE d.user_id=? AND d.day=?`).get(owner, today)
     res.json(entry)
   })
 
@@ -83,7 +78,7 @@ export function mountDailyCards(api, { db, requireLogin, requireAdmin, apiError 
         !Number.isSafeInteger(offset) || offset < 0) {
       return apiError(res, 400, '请选择有效的日期和页码。')
     }
-    const items = db.prepare(`SELECT ${entryFields}, u.id AS userId, u.name, u.username
+    const items = db.prepare(`SELECT ${entryFields}, u.id AS userId, u.name, u.username, u.wechat
       ${entriesFrom} JOIN users u ON u.id=d.user_id
       WHERE d.day=? ORDER BY updatedAt DESC, u.id LIMIT 31 OFFSET ?`).all(day, offset)
     res.json({ items: items.slice(0, 30), hasMore: items.length > 30 })

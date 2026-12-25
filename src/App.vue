@@ -7,6 +7,7 @@ import {
 import { api, chapterNumber } from './api'
 import AuthDialog from './AuthDialog.vue'
 import AdminDailyPage from './AdminDailyPage.vue'
+import AccountReview from './AccountReview.vue'
 import DailyPage from './DailyPage.vue'
 import DrawTable from './DrawTable.vue'
 import MeteorBackdrop from './MeteorBackdrop.vue'
@@ -27,6 +28,7 @@ const query = ref('')
 const card = ref(null)
 const lastDrawn = ref('')
 const auth = ref(false)
+const accountReview = ref(false)
 const newCard = ref(false)
 const editing = ref(false)
 const loading = ref(true)
@@ -210,6 +212,7 @@ async function cardSaved(saved) {
           <div class="page-heading page-actions">
             <div><h1>{{ headings[page][0] }}</h1><p>{{ headings[page][1] }}</p></div>
             <div v-if="page === 'admin' && user?.role === 'admin'" class="page-buttons">
+              <button type="button" class="button secondary" @click="accountReview = true">账号审核</button>
               <button type="button" class="button secondary" @click="navigate('admin-daily')"><CalendarDays :size="17" /> 学习牌记录</button>
               <button type="button" class="button primary" @click="newCard = true"><Plus :size="19" /> 添加知识卡</button>
             </div>
@@ -222,6 +225,7 @@ async function cardSaved(saved) {
 
     <PracticeDialog v-if="card && !editing" :key="card.id" :card="card" :user="user" @close="card = null" @login="auth = true" @submitted="submitted" @edit="editing = true" />
     <AuthDialog v-if="auth" @close="auth = false" @authenticated="signedIn" />
+    <AccountReview v-if="accountReview && user?.role === 'admin'" @close="accountReview = false" />
     <NewCardDialog v-if="newCard || editing" :card="editing ? card : null" :chapters="chapters"
       @close="newCard = false; editing = false" @saved="cardSaved" />
   </div>

@@ -44,7 +44,7 @@ const label = day => dateFormat.format(new Date(`${day}T00:00:00Z`))
 const recordingCard = computed(() => ({
   section: recordingDay.value ? label(recordingDay.value) : '',
   title: '今日学习牌',
-  prompt: '合上书本，用自己的话说说今天学到了什么。',
+  prompt: '合上书本，回忆一下。用自己的话说说今天学到了什么，哪里不清楚。',
 }))
 let request = 0
 

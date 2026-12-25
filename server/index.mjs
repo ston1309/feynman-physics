@@ -6,6 +6,7 @@ import { resolve } from 'node:path'
 import { existsSync } from 'node:fs'
 import { openStore, matchesPassword, passwordHash } from './db.mjs'
 import { mountDailyCards } from './daily-cards.mjs'
+import { createLimits } from './limits.mjs'
 import { audioBody, readAudio, sendAudio, validDuration } from './audio.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -15,6 +16,7 @@ const directory = resolve(root, process.env.DATA_DIR || 'data')
 const { db, catalog, lessons } = openStore(directory)
 const dev = process.argv.includes('--dev')
 const app = express()
+if (process.env.TRUST_PROXY === 'loopback') app.set('trust proxy', 'loopback')
 const api = express.Router()
 const ttl = 7 * 24 * 60 * 60 * 1000
 const cookie = { httpOnly: true, sameSite: 'strict', secure: process.env.COOKIE_SECURE === '1', path: '/api/v1' }
@@ -60,7 +62,7 @@ api.use((req, _res, next) => {
   const token = tokenFrom(req)
   req.sessionHash = token ? hashToken(token) : null
   req.user = req.sessionHash && db.prepare(`SELECT u.id, u.username, u.name, u.role FROM sessions s
-    JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?`).get(req.sessionHash, Date.now())
+    JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>? AND u.approval='approved'`).get(req.sessionHash, Date.now())
   next()
 })
 
@@ -78,38 +80,66 @@ const requireLogin = (req, res, next) => req.user ? next() : apiError(res, 401, 
 const requireAdmin = (req, res, next) => req.user?.role === 'admin' ? next() : apiError(res, 403, '需要管理员权限。')
 const tidy = value => typeof value === 'string' ? value.trim() : ''
 
-mountDailyCards(api, { db, requireLogin, requireAdmin, apiError })
+const { limitRegistration, saveRecording } = createLimits(db, apiError)
+mountDailyCards(api, { db, requireLogin, requireAdmin, apiError, saveRecording })
 
 api.get('/session', (req, res) => res.json({ user: req.user || null }))
-api.post('/auth/register', limitAuth, (req, res) => {
+api.post('/auth/register', limitAuth, limitRegistration, (req, res) => {
   const username = tidy(req.body?.username).toLowerCase()
   const name = tidy(req.body?.name)
+  const wechat = tidy(req.body?.wechat)
   const password = req.body?.password
   if (!/^[a-z0-9_]{3,24}$/.test(username) || !name || name.length > 24 ||
       typeof password !== 'string' || !passwordPattern.test(password)) {
     return apiError(res, 400, '账号须为 3–24 位字母、数字或下划线，昵称 1–24 字，密码 8–128 位。')
   }
-  const user = { id: randomUUID(), username, name, role: 'student' }
-  const result = db.prepare('INSERT INTO users VALUES (?,?,?,?,?) ON CONFLICT(username) DO NOTHING')
-    .run(user.id, username, name, passwordHash(password), user.role)
+  if ((req.body.wechat !== undefined && typeof req.body.wechat !== 'string') ||
+      wechat.length > 64 || /[\s\p{Cc}]/u.test(wechat)) {
+    return apiError(res, 400, '微信号最多 64 个字符，不能包含空格或换行。')
+  }
+  const result = db.prepare(`INSERT INTO users (id,username,name,password,role,wechat,approval)
+    VALUES (?,?,?,?,'student',?,'pending') ON CONFLICT(username) DO NOTHING`)
+    .run(randomUUID(), username, name, passwordHash(password), wechat)
   if (!result.changes) return apiError(res, 409, '这个账号已经被使用。')
-  session(req, res, user)
+  res.status(201).json({ status: 'pending' })
 })
 const dummyPassword = passwordHash(randomBytes(24).toString('hex'))
 api.post('/auth/login', limitAuth, (req, res) => {
   const username = tidy(req.body?.username).toLowerCase()
   const password = req.body?.password
   if (typeof password !== 'string' || !passwordPattern.test(password)) return apiError(res, 401, '账号或密码不正确。')
-  const user = db.prepare(`SELECT ${userFields}, password FROM users WHERE username=?`).get(username)
+  const user = db.prepare(`SELECT ${userFields}, password, approval FROM users WHERE username=?`).get(username)
   if (!matchesPassword(password, user?.password ?? dummyPassword) || !user) {
     return apiError(res, 401, '账号或密码不正确。')
   }
+  if (user.approval === 'pending') return apiError(res, 403, '账号正在等待管理员审核，请通过后再登录。')
+  if (user.approval === 'rejected') return apiError(res, 403, '账号未通过审核，请联系管理员。')
   delete user.password
+  delete user.approval
   session(req, res, user)
 })
 api.post('/auth/logout', (req, res) => {
   if (req.sessionHash) db.prepare('DELETE FROM sessions WHERE token=?').run(req.sessionHash)
   res.clearCookie(cookieName, cookie).status(204).end()
+})
+
+api.get('/admin/accounts', requireAdmin, (req, res) => {
+  const status = req.query.status ?? 'pending'
+  const offset = Number(req.query.offset ?? 0)
+  if (!['pending', 'rejected'].includes(status) || !Number.isSafeInteger(offset) || offset < 0) {
+    return apiError(res, 400, '审核状态或分页参数无效。')
+  }
+  const items = db.prepare(`SELECT id, username, name, wechat FROM users
+    WHERE role='student' AND approval=? ORDER BY rowid LIMIT 31 OFFSET ?`).all(status, offset)
+  res.json({ items: items.slice(0, 30), hasMore: items.length > 30 })
+})
+api.put('/admin/accounts/:id/approval', requireAdmin, (req, res) => {
+  const status = req.body?.status
+  if (!['approved', 'rejected'].includes(status)) return apiError(res, 400, '请选择通过或拒绝。')
+  const result = db.prepare(`UPDATE users SET approval=? WHERE id=? AND role='student'
+    AND (approval='pending' OR (approval='rejected' AND ?='approved'))`).run(status, req.params.id, status)
+  if (!result.changes) return apiError(res, 409, '账号状态已变更，请刷新审核列表。')
+  res.json({ status })
 })
 
 api.get('/chapters', (_req, res) => {
@@ -216,7 +246,7 @@ function listRecordings(req, res, admin) {
     OR (?='reviewed' AND r.mastery IS NOT NULL))`
   const params = [userId, userId, status, status, status]
   const total = db.prepare(`SELECT COUNT(*) AS total ${recordingsFrom} ${where}`).get(...params).total
-  const items = db.prepare(`SELECT ${recordingFields} ${recordingsFrom} ${where}
+  const items = db.prepare(`SELECT ${recordingFields}${admin ? ', u.wechat' : ''} ${recordingsFrom} ${where}
     ORDER BY r.created_at DESC, r.id DESC LIMIT 30 OFFSET ?`).all(...params, offset)
   res.json({ items, total })
 }
@@ -236,8 +266,12 @@ api.post('/recordings', requireLogin, audioBody, (req, res) => {
   if (idempotencyKey && !/^[a-zA-Z0-9_-]{16,80}$/.test(idempotencyKey)) return apiError(res, 400, '提交标识无效。')
   const id = idempotencyKey ? hashToken(`${req.user.id}:${idempotencyKey}`) : randomUUID()
   const createdAt = new Date().toISOString()
-  db.prepare(`INSERT INTO recordings (id,user_id,card_id,audio,mime,duration,created_at)
-    VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`).run(id, req.user.id, cardId, audio, mime, duration, createdAt)
+  const saved = saveRecording(req, res, () => {
+    const result = db.prepare(`INSERT INTO recordings (id,user_id,card_id,audio,mime,duration,created_at)
+      VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`).run(id, req.user.id, cardId, audio, mime, duration, createdAt)
+    return result.changes
+  })
+  if (!saved) return
   const row = db.prepare('SELECT id, card_id AS cardId, created_at AS createdAt FROM recordings WHERE id=?').get(id)
   if (row.cardId !== cardId) return apiError(res, 409, '这段录音已用于另一张卡片。')
   res.status(201).json(row)

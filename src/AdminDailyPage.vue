@@ -85,6 +85,7 @@ function selectMonth(next) {
         <div v-else class="daily-admin-list">
           <details v-for="row in rows" :key="row.userId">
             <summary><strong>{{ row.name }}</strong><span class="muted"> @{{ row.username }}</span><span v-if="row.duration" class="muted"> · {{ durationLabel(row.duration) }}</span></summary>
+            <p v-if="row.wechat" class="muted">微信号 {{ row.wechat }}</p>
             <audio v-if="row.duration !== null" :src="`${base}/admin/daily-cards/${row.day}/audio/${row.userId}`"
               controls preload="none" :aria-label="`播放${row.name}的学习录音`"></audio>
             <p v-if="row.content" class="daily-written">{{ row.content }}</p>

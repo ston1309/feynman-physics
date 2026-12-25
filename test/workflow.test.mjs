@@ -46,7 +46,7 @@ test('students submit private audio and receive a persistent admin review', { ti
 
   async function start() {
     processHandle = spawn(process.execPath, ['server/index.mjs'], {
-      env: { ...process.env, HOST: '127.0.0.1', PORT: '0', DATA_DIR: directory, ADMIN_USERNAME: 'admin', ADMIN_PASSWORD: password },
+      env: { ...process.env, HOST: '127.0.0.1', PORT: '0', DATA_DIR: directory, ADMIN_USERNAME: 'admin', ADMIN_PASSWORD: password, TRUST_PROXY: '' },
     })
     processHandle.stderr.resume()
     return new Promise((resolve, reject) => {
@@ -74,12 +74,38 @@ test('students submit private audio and receive a persistent admin review', { ti
     assert.equal(response.status, status)
     return response.json()
   }
-  const authenticate = (action, username, extra = {}) => json(`/auth/${action}`, {
+  const authenticate = (action, username, extra = {}, status = 200) => json(`/auth/${action}`, {
     method: 'POST', body: { username, password, client: 'native', ...extra },
-  })
-  const { token: student } = await authenticate('register', 'student_one', { name: '同学一', role: 'admin' })
-  const { token: other } = await authenticate('register', 'student_two', { name: '同学二' })
+  }, status)
   const { token: admin } = await authenticate('login', 'admin')
+  const application = await authenticate('register', 'student_one', { name: '同学一', role: 'admin', wechat: ' wx_test01 ' }, 201)
+  assert.deepEqual(application, { status: 'pending' })
+  await authenticate('login', 'student_one', {}, 403)
+  await json('/auth/register', { method: 'POST', body: { username: 'invalid_wx', name: '测试', password, wechat: 'wx test' } }, 400)
+  const webRegistration = await request('/auth/register', {
+    method: 'POST', body: { username: 'student_two', name: '同学二', password },
+  })
+  assert.equal(webRegistration.status, 201)
+  assert.equal(webRegistration.headers.get('set-cookie'), null)
+  const pending = await json('/admin/accounts', { token: admin })
+  assert.equal(pending.items.length, 2)
+  const [first, second] = pending.items
+  assert.equal(first.wechat, 'wx_test01')
+  assert.equal(first.password, undefined)
+  const reviewAccount = (account, status, token = admin, expected = 200) =>
+    json(`/admin/accounts/${account.id}/approval`, { token, method: 'PUT', body: { status } }, expected)
+  await reviewAccount(first, 'approved')
+  const { token: student, user } = await authenticate('login', 'student_one')
+  assert.equal(user.role, 'student')
+  assert.equal(user.wechat, undefined)
+  await json('/admin/accounts', { token: student }, 403)
+  await reviewAccount(second, 'approved', student, 403)
+  await reviewAccount(second, 'rejected')
+  await authenticate('login', 'student_two', {}, 403)
+  assert.equal((await json('/admin/accounts?status=rejected', { token: admin })).items[0].id, second.id)
+  await reviewAccount(second, 'approved')
+  await reviewAccount(second, 'rejected', admin, 409)
+  const { token: other } = await authenticate('login', 'student_two')
   const today = dailyToday()
   const audio = waveFixture()
   const dailyRoute = `/daily-cards/${today}/audio`
@@ -108,6 +134,7 @@ test('students submit private audio and receive a persistent admin review', { ti
   assert.deepEqual((await json('/admin/daily-cards/calendar', { token: admin })).entries, [{ day: today, count: 1 }])
   const adminDaily = await json(`/admin/daily-cards?day=${today}`, { token: admin })
   assert.equal(adminDaily.items[0].name, '同学一')
+  assert.equal(adminDaily.items[0].wechat, 'wx_test01')
   const dailyAdminAudio = `/admin/daily-cards/${today}/audio/${adminDaily.items[0].userId}`
   assert.equal((await request(dailyAdminAudio, { token: other })).status, 403)
   const dailyRange = await request(dailyAdminAudio, { token: admin, headers: { Range: 'bytes=40-49' } })
@@ -174,6 +201,36 @@ test('students submit private audio and receive a persistent admin review', { ti
   const result = await json('/recordings?status=reviewed', { token: student })
   assert.equal(result.items[0].feedback, review.feedback)
   assert.equal(result.items[0].mastery, 'partial')
+  assert.equal(result.items[0].wechat, undefined)
+  assert.equal((await json('/admin/recordings', { token: admin })).items[0].wechat, 'wx_test01')
   assert.equal((await json('/admin/recordings?status=pending', { token: admin })).total, 0)
   assert.equal((await json('/cards?q=测试知识卡'))[0].id, custom.id)
+  const blockedRegistration = await request('/auth/register', {
+    method: 'POST', body: { username: 'student_three', name: '同学三', password },
+  })
+  assert.equal(blockedRegistration.status, 429)
+  assert.ok(Number(blockedRegistration.headers.get('Retry-After')) > 0)
+
+  const anotherUpload = { token: other, method: 'POST', body: audio }
+  await json(route, anotherUpload, 201)
+  await json(route, anotherUpload, 201)
+  const competing = await Promise.all([request(route, anotherUpload), request(route, anotherUpload)])
+  assert.deepEqual(competing.map(response => response.status).sort(), [201, 429])
+  assert.equal((await json('/recordings', { token: other })).total, 3)
+  const refused = await request(route, { ...anotherUpload, headers: { 'X-Forwarded-For': '192.0.2.8' } })
+  assert.equal(refused.status, 429)
+  assert.ok(Number(refused.headers.get('Retry-After')) > 0)
+  await json(dailyRoute, saveDaily, 429)
+  await json(dailyRoute, { ...saveDaily, token: other }, 429)
+  assert.deepEqual((await json('/daily-cards', { token: other })).entries, [])
+  assert.deepEqual(Buffer.from(await (await request(dailyRoute, { token: student })).arrayBuffer()), revisedDaily)
+  assert.equal((await json(route, upload, 201)).id, record.id)
+  await json(`${dailyRoute}?duration=1`, { ...saveDaily, body: revisedDaily })
+
+  const quota = new DatabaseSync(join(directory, 'physics.sqlite'))
+  assert.equal(quota.prepare("SELECT expires FROM ip_limits WHERE kind='audio'").get().expires,
+    Date.parse(`${today}T00:00:00+08:00`) + 86_400_000)
+  quota.exec("UPDATE ip_limits SET expires=0 WHERE kind='audio'")
+  quota.close()
+  await json(route, anotherUpload, 201)
 })

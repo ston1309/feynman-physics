@@ -28,6 +28,11 @@ export function openStore(directory) {
     CREATE TABLE IF NOT EXISTS sessions (
       token TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), expires INTEGER NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS ip_limits (
+      kind TEXT NOT NULL, ip_hash TEXT NOT NULL, expires INTEGER NOT NULL, used INTEGER NOT NULL,
+      PRIMARY KEY (kind, ip_hash)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS ip_limits_expiry ON ip_limits(expires);
     CREATE TABLE IF NOT EXISTS cards (
       id TEXT PRIMARY KEY, chapter_id INTEGER NOT NULL, lesson_id TEXT,
       section TEXT NOT NULL, title TEXT NOT NULL, prompt TEXT NOT NULL,
@@ -72,6 +77,13 @@ export function openStore(directory) {
       AND NOT EXISTS (SELECT 1 FROM edited_cards WHERE card_id = cards.id)`)
   db.exec('BEGIN IMMEDIATE')
   try {
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name='wechat'").get()) {
+      db.exec("ALTER TABLE users ADD COLUMN wechat TEXT NOT NULL DEFAULT ''")
+    }
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name='approval'").get()) {
+      db.exec(`ALTER TABLE users ADD COLUMN approval TEXT NOT NULL DEFAULT 'approved'
+        CHECK(approval IN ('pending','approved','rejected'))`)
+    }
     db.exec(`DELETE FROM cards WHERE id LIKE 'source-%'
       AND id NOT IN (SELECT card_id FROM recordings)
       AND id NOT IN (SELECT card_id FROM edited_cards)`)
@@ -91,7 +103,7 @@ export function openStore(directory) {
       if (!configured && !existsSync(credentialsFile)) {
         writeFileSync(credentialsFile, `账号：${username}\n密码：${password}\n`, { mode: 0o600, flag: 'wx' })
       }
-      db.prepare("INSERT INTO users VALUES (?,?,?,?,'admin')")
+      db.prepare("INSERT INTO users (id,username,name,password,role) VALUES (?,?,?,?,'admin')")
         .run(randomBytes(16).toString('hex'), username, '管理员', passwordHash(password))
     }
     db.exec('COMMIT')

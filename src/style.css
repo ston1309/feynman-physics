@@ -364,6 +364,8 @@ audio { display: block; width: 100%; margin: 12px 0 4px; }
 .record-list { display: grid; gap: 8px; }
 .record-row { display: flex; align-items: center; gap: 12px; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 12px; text-align: left; color: var(--ink); }
 .record-row:hover { border-color: var(--metal); }
+.account-row { flex-wrap: wrap; }
+.account-row .record-summary { flex-basis: 135px; }
 .record-summary { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .record-summary small { display: block; color: var(--muted); margin-top: 4px; line-height: 1.45; }
 .record-link { color: var(--gold); font-weight: 700; font-size: .87rem; }
