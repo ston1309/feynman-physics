@@ -2,7 +2,7 @@
 import ChapterArt from './ChapterArt.vue'
 import { computed, onMounted, ref } from 'vue'
 import {
-  BookOpen, CalendarDays, ClipboardCheck, LogIn, LogOut, Mic, Plus, Search, Shuffle, Sparkle, X,
+  BookOpen, CalendarDays, ClipboardCheck, LogIn, LogOut, Mic, Plus, Search, Shuffle, X,
 } from 'lucide-vue-next'
 import { api, chapterNumber } from './api'
 import AuthDialog from './AuthDialog.vue'
@@ -19,7 +19,8 @@ import RecordsPanel from './RecordsPanel.vue'
 const chapters = ref([])
 const cards = ref([])
 const user = ref(null)
-const page = ref('home')
+const defaultPage = 'daily'
+const page = ref(defaultPage)
 const chapter = ref(null)
 const range = ref('')
 const query = ref('')
@@ -107,7 +108,7 @@ async function logout() {
   try {
     await api('/auth/logout', { method: 'POST' })
     user.value = null
-    if (['admin', 'admin-daily'].includes(page.value)) navigate('home')
+    if (['admin', 'admin-daily'].includes(page.value)) navigate(defaultPage)
   } catch (err) { notice.value = err.message }
 }
 function signedIn(account) {
@@ -131,7 +132,7 @@ async function cardSaved(created) {
   <div class="shell">
     <div class="workspace">
       <header class="topbar">
-        <button type="button" class="brand" @click="navigate('home')">
+        <button type="button" class="brand" @click="navigate(defaultPage)">
           <img class="brand-icon" :src="solarSeal" alt="" width="36" height="36" /><strong>费曼物理</strong>
         </button>
         <nav class="top-nav" aria-label="主导航">
@@ -147,7 +148,7 @@ async function cardSaved(created) {
         </div>
       </header>
 
-      <main class="main" :class="{ 'home-main': page === 'home', 'daily-main': page === 'daily' }">
+      <main class="main" :class="{ 'home-main': page === 'home', 'library-main': page === 'library', 'daily-main': page === 'daily' }">
         <p v-if="notice" class="notice" role="status">{{ notice }} <button type="button" class="icon-button" aria-label="关闭提示" @click="notice = ''"><X :size="16" /></button></p>
         <template v-if="page === 'home'">
           <div class="zodiac-background" aria-hidden="true"><ZodiacWheel /><MeteorBackdrop /></div>
@@ -158,7 +159,7 @@ async function cardSaved(created) {
             <p v-else-if="error" class="error" role="alert">{{ error }} <button type="button" class="text-button" @click="loadCatalog">重试</button></p>
             <div v-else class="chapter-grid">
               <button v-for="item in chapters" :key="item.id" type="button" class="chapter-tile" :class="`chapter-${item.id}`" @click="navigate('library', item.id)">
-                <ChapterArt :chapter-id="item.id" />
+                <span class="chapter-illustration"><ChapterArt :chapter-id="item.id" /></span>
                 <strong>{{ item.title }}</strong>
                 <span class="chapter-count">第{{ chapterNumber(item.id) }}章 · {{ item.count }} 张卡</span>
               </button>
@@ -188,12 +189,10 @@ async function cardSaved(created) {
           <div v-else-if="!cardGroups.length" class="empty"><BookOpen :size="28" /><h3>没有找到匹配的卡片</h3><p>试试其他关键词，或选择全部章节。</p></div>
           <section v-for="group in cardGroups" :key="`${group.chapterId}-${group.section}`" class="library-group">
             <h2><span v-if="!chapter" class="chapter-tag">第{{ chapterNumber(group.chapterId) }}章</span>{{ group.section }}</h2>
-            <div class="library-grid">
-              <button v-for="item in group.cards" :key="item.id" type="button" class="library-card" :class="'chapter-' + item.chapterId" @click="card = item">
-                <span class="library-card-art" aria-hidden="true"><ChapterArt :chapter-id="item.chapterId" /></span>
-                <span class="library-card-title">{{ item.title }}</span>
-                <span class="library-card-prompt">{{ item.prompt }}</span>
-                <span class="library-card-flip" aria-hidden="true"><Sparkle :size="16" :stroke-width="1.4" /></span>
+            <div class="chapter-grid">
+              <button v-for="item in group.cards" :key="item.id" type="button" class="chapter-tile library-card" :title="item.title" @click="card = item">
+                <span class="chapter-illustration"><ChapterArt :chapter-id="item.chapterId" /></span>
+                <strong>{{ item.title }}</strong>
               </button>
             </div>
           </section>
