@@ -23,12 +23,11 @@ export function createLimits(db, apiError) {
     WHERE used < ?`)
   const current = db.prepare('SELECT expires FROM ip_limits WHERE kind=? AND ip_hash=?')
 
-  function take(req, res, kind, maximum, expires, message) {
+  function take(req, res, kind, maximum, expires, message, identity = ipHash(req)) {
     const now = Date.now()
-    const ip = ipHash(req)
     cleanup.run(now)
-    if (consume.run(kind, ip, expires, maximum).changes) return true
-    const reset = current.get(kind, ip)?.expires ?? now
+    if (consume.run(kind, identity, expires, maximum).changes) return true
+    const reset = current.get(kind, identity)?.expires ?? now
     res.set('Retry-After', String(Math.max(1, Math.ceil((reset - now) / 1000))))
     apiError(res, 429, message)
     return false
@@ -37,6 +36,12 @@ export function createLimits(db, apiError) {
   function limitRegistration(req, res, next) {
     const message = '注册过于频繁，同一 IP 每 10 分钟最多尝试 3 次，请稍后再试。'
     if (take(req, res, 'register', 3, Date.now() + 600_000, message)) next()
+  }
+
+  function limitReads(req, res, next) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next()
+    const message = '卡片读取过于频繁，请稍后再试。'
+    if (take(req, res, 'read', 45, Date.now() + 60_000, message, req.user.id)) next()
   }
 
   function saveRecording(req, res, write) {
@@ -56,5 +61,5 @@ export function createLimits(db, apiError) {
       throw error
     }
   }
-  return { limitRegistration, saveRecording }
+  return { limitRegistration, saveRecording, limitReads }
 }

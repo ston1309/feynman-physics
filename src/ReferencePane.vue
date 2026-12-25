@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import MarkdownIt from 'markdown-it'
 import { BookOpen, ChevronDown } from 'lucide-vue-next'
-import { api } from './api'
+import { api, base } from './api'
 
 const props = defineProps({ cardId: { type: String, required: true } })
 const visible = ref(false)
@@ -19,7 +19,7 @@ md.renderer.rules.image = (tokens, index, options, env, self) => {
   catch { return '' }
   const match = path.match(/^card-images\/(laotan-\d+-\d+-\d+\.jpg)$/)
   if (!match) return ''
-  token.attrSet('src', '/source-images/' + match[1])
+  token.attrSet('src', base + '/source-images/' + match[1])
   token.attrSet('loading', 'lazy')
   return imageRule(tokens, index, options, env, self)
 }

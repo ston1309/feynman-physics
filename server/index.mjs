@@ -31,9 +31,11 @@ const chapterIds = new Set(catalog.map(chapter => chapter.id))
 app.use(helmet({ contentSecurityPolicy: dev ? false : {
   directives: { upgradeInsecureRequests: null, mediaSrc: ["'self'", 'blob:'] },
 } }))
-app.use('/source-images', express.static(resolve(root, 'content', 'card-images'), {
-  immutable: true, maxAge: '7d', index: false, redirect: false,
-}))
+app.use((_req, res, next) => {
+  res.set('X-Robots-Tag', 'noindex, nofollow, noarchive')
+  next()
+})
+app.get('/robots.txt', (_req, res) => res.type('text/plain').send('User-agent: *\nDisallow: /api/\nDisallow: /source-images/\n'))
 app.use('/api/v1', api)
 api.use((req, res, next) => {
   res.set('Cache-Control', 'no-store')
@@ -80,7 +82,7 @@ const requireLogin = (req, res, next) => req.user ? next() : apiError(res, 401, 
 const requireAdmin = (req, res, next) => req.user?.role === 'admin' ? next() : apiError(res, 403, '需要管理员权限。')
 const tidy = value => typeof value === 'string' ? value.trim() : ''
 
-const { limitRegistration, saveRecording } = createLimits(db, apiError)
+const { limitRegistration, saveRecording, limitReads } = createLimits(db, apiError)
 mountDailyCards(api, { db, requireLogin, requireAdmin, apiError, saveRecording })
 
 api.get('/session', (req, res) => res.json({ user: req.user || null }))
@@ -142,6 +144,10 @@ api.put('/admin/accounts/:id/approval', requireAdmin, (req, res) => {
   res.json({ status })
 })
 
+api.use(['/chapters', '/cards', '/lessons', '/source-images'], requireLogin, limitReads)
+api.use('/source-images', express.static(resolve(root, 'content', 'card-images'), {
+  cacheControl: false, index: false, redirect: false, fallthrough: true,
+}))
 api.get('/chapters', (_req, res) => {
   const counts = new Map(db.prepare('SELECT chapter_id, COUNT(*) AS total FROM cards GROUP BY chapter_id').all()
     .map(row => [row.chapter_id, row.total]))
@@ -150,10 +156,15 @@ api.get('/chapters', (_req, res) => {
 api.get('/cards', (req, res) => {
   const chapter = req.query.chapterId === undefined ? null : Number(req.query.chapterId)
   if (chapter !== null && !chapterIds.has(chapter)) return apiError(res, 400, '章节无效。')
+  const offset = Number(req.query.offset ?? 0)
+  if (!Number.isSafeInteger(offset) || offset < 0) return apiError(res, 400, '分页参数无效。')
+  const search = tidy(req.query.q).toLowerCase().slice(0, 80)
   const cards = db.prepare(`SELECT ${cardSummary} FROM cards WHERE (? IS NULL OR chapter_id=?)
     ORDER BY chapter_id, source_start IS NULL, source_start, rowid`).all(chapter, chapter)
-  const search = tidy(req.query.q).toLowerCase().slice(0, 80)
-  res.json(search ? cards.filter(card => `${card.title} ${card.section} ${card.prompt}`.toLowerCase().includes(search)) : cards)
+  const matches = search ? cards.filter(card => `${card.title} ${card.section} ${card.prompt}`.toLowerCase().includes(search)) : cards
+  res.set('X-Total-Count', String(matches.length))
+  res.json(matches.slice(offset, offset + 30).map(({ id, chapterId, lessonId, section, title }) =>
+    ({ id, chapterId, lessonId, section, title })))
 })
 api.get('/cards/draw', (req, res) => {
   const chapter = req.query.chapterId === undefined ? null : Number(req.query.chapterId)

@@ -1,6 +1,6 @@
 export const base = '/api/v1'
 
-export async function api(path, { method = 'GET', body, headers = {} } = {}) {
+export async function api(path, { method = 'GET', body, headers = {}, includeTotal = false } = {}) {
   const binary = body instanceof Blob
   if (body !== undefined) headers['Content-Type'] = binary ? body.type : 'application/json'
   const response = await fetch(base + path, {
@@ -8,7 +8,7 @@ export async function api(path, { method = 'GET', body, headers = {} } = {}) {
   })
   const data = response.status === 204 ? null : await response.json().catch(() => null)
   if (!response.ok) throw new Error(data?.message || '请求失败，请稍后重试。')
-  return data
+  return includeTotal ? { items: data, total: Number(response.headers.get('X-Total-Count')) } : data
 }
 
 export const chapterNumber = id => '一二三四五六'[id - 1] ?? id

@@ -1,6 +1,6 @@
 <script setup>
 import ChapterArt from './ChapterArt.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   BookOpen, CalendarDays, ClipboardCheck, LogIn, LogOut, Mic, Plus, Search, Shuffle, X,
 } from 'lucide-vue-next'
@@ -25,13 +25,16 @@ const page = ref(defaultPage)
 const chapter = ref(null)
 const range = ref('')
 const query = ref('')
+const offset = ref(0)
+const matches = ref(0)
+const opening = ref(false)
 const card = ref(null)
 const lastDrawn = ref('')
 const auth = ref(false)
 const accountReview = ref(false)
 const newCard = ref(false)
 const editing = ref(false)
-const loading = ref(true)
+const loading = ref(false)
 const drawing = ref(false)
 const turning = ref(null)
 const error = ref('')
@@ -50,10 +53,7 @@ const headings = {
 }
 const cardGroups = computed(() => {
   const result = new Map()
-  const term = query.value.trim().toLowerCase()
   for (const item of cards.value) {
-    if (chapter.value && item.chapterId !== chapter.value) continue
-    if (term && !`${item.title} ${item.section} ${item.prompt}`.toLowerCase().includes(term)) continue
     const key = `${item.chapterId}:${item.section}`
     if (!result.has(key)) result.set(key, { chapterId: item.chapterId, section: item.section, cards: [] })
     result.get(key).cards.push(item)
@@ -61,17 +61,48 @@ const cardGroups = computed(() => {
   return [...result.values()]
 })
 
+let catalogRequest = 0
 async function loadCatalog() {
+  const request = ++catalogRequest
+  if (!user.value || !['home', 'library'].includes(page.value)) return
   loading.value = true
   error.value = ''
-  try { [chapters.value, cards.value] = await Promise.all([api('/chapters'), api('/cards')]) }
-  catch (err) { error.value = err.message }
-  finally { loading.value = false }
+  const params = new URLSearchParams({ offset: String(offset.value), q: query.value.trim() })
+  if (chapter.value) params.set('chapterId', chapter.value)
+  try {
+    const [sections, result] = await Promise.all([
+      chapters.value.length ? chapters.value : api('/chapters'),
+      page.value === 'library' ? api('/cards?' + params, { includeTotal: true }) : null,
+    ])
+    if (request !== catalogRequest) return
+    chapters.value = sections
+    if (result) {
+      cards.value = result.items
+      matches.value = result.total
+    }
+  } catch (err) {
+    if (request === catalogRequest) error.value = err.message
+  } finally {
+    if (request === catalogRequest) loading.value = false
+  }
 }
+watch([chapter, query], () => { offset.value = 0 }, { flush: 'sync' })
+watch([page, chapter, query, offset, user], ([, , term], previous, onCleanup) => {
+  if (!user.value || !['home', 'library'].includes(page.value)) {
+    ++catalogRequest
+    loading.value = false
+    return
+  }
+  if (term !== previous[2]) {
+    ++catalogRequest
+    loading.value = true
+    const timer = setTimeout(loadCatalog, 350)
+    onCleanup(() => clearTimeout(timer))
+  } else loadCatalog()
+})
 onMounted(async () => {
-  await Promise.all([loadCatalog(), api('/session')
-    .then(result => { user.value = result.user })
-    .catch(() => { notice.value = '暂时无法读取登录状态。' })])
+  try { user.value = (await api('/session')).user }
+  catch { notice.value = '暂时无法读取登录状态。' }
 })
 
 let navigationVersion = 0
@@ -80,8 +111,20 @@ function navigate(destination, chapterId = null) {
   page.value = destination
   chapter.value = chapterId
   query.value = ''
+  offset.value = 0
   notice.value = ''
   window.scrollTo({ top: 0 })
+}
+async function openCard(item) {
+  if (opening.value) return
+  opening.value = true
+  const version = navigationVersion
+  try {
+    const detail = await api('/cards/' + encodeURIComponent(item.id))
+    if (version === navigationVersion) card.value = detail
+  } catch (err) {
+    if (version === navigationVersion) notice.value = err.message
+  } finally { opening.value = false }
 }
 async function draw(slot = null) {
   if (drawing.value) return
@@ -111,13 +154,16 @@ async function logout() {
   try {
     await api('/auth/logout', { method: 'POST' })
     user.value = null
+    chapters.value = []
+    cards.value = []
+    matches.value = 0
     if (['admin', 'admin-daily'].includes(page.value)) navigate(defaultPage)
   } catch (err) { notice.value = err.message }
 }
 function signedIn(account) {
   user.value = account
   auth.value = false
-  if (account.role === 'admin' && !card.value && page.value !== 'daily') navigate('admin')
+  if (account.role === 'admin' && page.value === 'records') navigate('admin')
 }
 function submitted() {
   card.value = null
@@ -129,11 +175,14 @@ async function cardSaved(saved) {
   newCard.value = false
   if (updated) {
     card.value = saved
+    query.value = ''
+    offset.value = 0
     if (page.value === 'library' && chapter.value) chapter.value = saved.chapterId
   } else {
     navigate('library', saved.chapterId)
   }
-  await loadCatalog()
+  chapters.value = []
+  if (!loading.value) await loadCatalog()
   if (!error.value) notice.value = updated ? '卡片已更新。' : '卡片已发布。'
 }
 </script>
@@ -160,7 +209,12 @@ async function cardSaved(saved) {
 
       <main class="main" :class="{ 'home-main': page === 'home', 'library-main': page === 'library', 'daily-main': page === 'daily' }">
         <p v-if="notice" class="notice" role="status">{{ notice }} <button type="button" class="icon-button" aria-label="关闭提示" @click="notice = ''"><X :size="16" /></button></p>
-        <template v-if="page === 'home'">
+        <div v-if="!user && (page === 'home' || page === 'library')" class="empty">
+          <BookOpen :size="28" />
+          <h3>登录后即可{{ page === 'home' ? '抽卡练习' : '查看章节卡库' }}</h3>
+          <button class="button primary" type="button" @click="auth = true"><LogIn :size="17" /> 登录或注册</button>
+        </div>
+        <template v-else-if="page === 'home'">
           <div class="zodiac-background" aria-hidden="true"><ZodiacWheel /><MeteorBackdrop /></div>
           <DrawTable v-model="range" :chapters="chapters" :busy="drawing" :disabled="loading || !total" :turning="turning" @draw="draw" />
           <section class="chapter-section" aria-labelledby="chapter-title">
@@ -192,7 +246,7 @@ async function cardSaved(saved) {
           <div class="library-toolbar">
             <label class="search-box"><Search :size="19" /><input v-model="query" type="search" aria-label="搜索卡片" placeholder="搜索标题、课节或讲解任务" /></label>
             <select v-model="chapter" aria-label="筛选章节"><option :value="null">全部章节</option><option v-for="item in chapters" :key="item.id" :value="item.id">第{{ chapterNumber(item.id) }}章 {{ item.title }}</option></select>
-            <span class="muted">{{ cardGroups.reduce((sum, group) => sum + group.cards.length, 0) }} 张卡片</span>
+            <span class="muted">{{ matches }} 张卡片</span>
           </div>
           <p v-if="loading" class="loading">正在读取卡库…</p>
           <p v-else-if="error" class="error" role="alert">{{ error }} <button type="button" class="text-button" @click="loadCatalog">重试</button></p>
@@ -200,12 +254,17 @@ async function cardSaved(saved) {
           <section v-for="group in cardGroups" :key="`${group.chapterId}-${group.section}`" class="library-group">
             <h2><span v-if="!chapter" class="chapter-tag">第{{ chapterNumber(group.chapterId) }}章</span>{{ group.section }}</h2>
             <div class="chapter-grid">
-              <button v-for="item in group.cards" :key="item.id" type="button" class="chapter-tile library-card" :title="item.title" @click="card = item">
+              <button v-for="item in group.cards" :key="item.id" type="button" class="chapter-tile library-card" :title="item.title" @click="openCard(item)">
                 <span class="chapter-illustration"><ChapterArt :chapter-id="item.chapterId" /></span>
                 <strong>{{ item.title }}</strong>
               </button>
             </div>
           </section>
+          <div v-if="!loading && !error && matches > 30" class="pagination">
+            <button class="button secondary" :disabled="!offset" @click="offset -= 30">上一页</button>
+            <span>第 {{ offset / 30 + 1 }} / {{ Math.ceil(matches / 30) }} 页</span>
+            <button class="button secondary" :disabled="offset + 30 >= matches" @click="offset += 30">下一页</button>
+          </div>
         </template>
 
         <template v-else>

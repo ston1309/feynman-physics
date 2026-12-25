@@ -27,10 +27,14 @@ npm.cmd start
 
 后端接口前缀为 `/api/v1`。Web 使用 HttpOnly 会话 Cookie。原生客户端可通过登录接口的 `client: "native"` 获取会话令牌，后续请求带上 `Authorization: Bearer <token>`。微信及 iOS 独立客户端需后续开发。
 
+章节、卡库、抽卡、原文和教材图片需登录后读取。每个账号每分钟最多读取 45 次，超限返回 HTTP 429。游客仍可翻开每日一牌并在本地录音。
+
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
 | GET | `/chapters` | 章节和卡片数 |
-| GET | `/cards?chapterId=&q=` | 浏览及搜索卡片，参数可省略 |
+| GET | `/cards?chapterId=&q=&offset=` | 每页最多 30 条目录，响应头 `X-Total-Count` 为匹配总数 |
+| GET | `/cards/:id` | 获取单张卡的讲解任务 |
+| GET | `/source-images/:filename` | 读取卡片图片 |
 | GET | `/cards/draw?chapterId=&exclude=` | 抽取卡片，可传章节和上次抽取的卡片 ID |
 | GET | `/cards/:id/reference` | 卡片参考要点与原文 |
 | GET | `/lessons/:id` | 本节完整原文 |
