@@ -43,6 +43,24 @@ export function openStore(directory) {
     ) STRICT;
     CREATE INDEX IF NOT EXISTS recordings_user_created ON recordings(user_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS recordings_created ON recordings(created_at DESC);
+    CREATE TABLE IF NOT EXISTS daily_cards (
+      user_id TEXT NOT NULL REFERENCES users(id),
+      day TEXT NOT NULL,
+      content TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, day)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS daily_cards_day ON daily_cards(day, user_id);
+    CREATE TABLE IF NOT EXISTS daily_card_audio (
+      user_id TEXT NOT NULL,
+      day TEXT NOT NULL,
+      audio BLOB NOT NULL,
+      mime TEXT NOT NULL,
+      duration INTEGER NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, day),
+      FOREIGN KEY (user_id, day) REFERENCES daily_cards(user_id, day)
+    ) STRICT;
   `)
   const { catalog, cards, lessons } = readCards()
   const insert = db.prepare(`INSERT INTO cards VALUES (?,?,?,?,?,?,?,?,?,?)

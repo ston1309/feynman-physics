@@ -141,14 +141,15 @@ select {
   transition: transform 240ms cubic-bezier(.19, 1, .22, 1), border-color 150ms;
 }
 .deck-card img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
-.deck-card::after, .library-card::after {
+.deck-card::after, .library-card::after, .daily-card-back::after {
   content: ""; position: absolute; inset: -1px; border: 1px solid var(--foil-light);
   border-radius: inherit; pointer-events: none; box-shadow: var(--foil-halo);
   opacity: var(--foil-level, .19); transition: opacity 180ms ease-out;
 }
 .deck-card-0 { --foil-delay: -1s; }
 .deck-card-2 { --foil-delay: -1.5s; }
-.deck-fan.is-lit:not([aria-busy="true"]) .deck-card:not(:disabled):not(:focus-visible)::after {
+.deck-fan.is-lit:not([aria-busy="true"]) .deck-card:not(:disabled):not(:focus-visible)::after,
+.daily-stage.is-lit .daily-card-back:not(:focus-visible)::after {
   animation: foil-flicker 4.6s ease-in-out var(--foil-delay, 0s) infinite;
 }
 @keyframes foil-flicker {
@@ -159,8 +160,8 @@ select {
   80% { opacity: calc(var(--foil-level) + .08); }
 }
 .deck-card { --foil-level: .19; }
-.deck-card-1 { --foil-level: .65; }
-.deck-card:focus-visible::after, .library-card:focus-visible::after { opacity: 1; }
+.deck-card-1, .daily-card-back { --foil-level: .65; }
+.deck-card:focus-visible::after, .library-card:focus-visible::after, .daily-card-back:focus-visible::after { opacity: 1; }
 .deck-card-0 { --drop: 5px; --tilt: -13deg; margin-right: -5px; }
 .deck-card-1 { z-index: 2; }
 .deck-card-2 { --drop: 5px; --tilt: 13deg; margin-left: -5px; }
@@ -169,7 +170,8 @@ select {
   .deck-card:not(:disabled):not([aria-disabled="true"]):hover {
     z-index: 3; transform: translateY(calc(var(--drop, 0px) - 14px)) rotate(var(--tilt, 0)); border-color: var(--gold);
   }
-  .deck-fan.is-lit .deck-card:not(:disabled):not([aria-disabled="true"]):hover::after {
+  .deck-fan.is-lit .deck-card:not(:disabled):not([aria-disabled="true"]):hover::after,
+  .daily-stage.is-lit .daily-card-back:hover::after {
     animation: none; opacity: 1;
   }
 }

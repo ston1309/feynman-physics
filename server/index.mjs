@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
 import { existsSync } from 'node:fs'
 import { openStore, matchesPassword, passwordHash } from './db.mjs'
+import { mountDailyCards } from './daily-cards.mjs'
+import { audioBody, readAudio, sendAudio, validDuration } from './audio.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const envFile = resolve(root, '.env')
@@ -76,6 +78,8 @@ const requireLogin = (req, res, next) => req.user ? next() : apiError(res, 401, 
 const requireAdmin = (req, res, next) => req.user?.role === 'admin' ? next() : apiError(res, 403, '需要管理员权限。')
 const tidy = value => typeof value === 'string' ? value.trim() : ''
 
+mountDailyCards(api, { db, requireLogin, requireAdmin, apiError })
+
 api.get('/session', (req, res) => res.json({ user: req.user || null }))
 api.post('/auth/register', limitAuth, (req, res) => {
   const username = tidy(req.body?.username).toLowerCase()
@@ -109,14 +113,14 @@ api.post('/auth/logout', (req, res) => {
 })
 
 api.get('/chapters', (_req, res) => {
-  const counts = new Map(db.prepare("SELECT chapter_id, COUNT(*) AS total FROM cards WHERE id NOT LIKE 'source-%' GROUP BY chapter_id").all()
+  const counts = new Map(db.prepare('SELECT chapter_id, COUNT(*) AS total FROM cards GROUP BY chapter_id').all()
     .map(row => [row.chapter_id, row.total]))
   res.json(catalog.map(chapter => ({ ...chapter, count: counts.get(chapter.id) || 0 })))
 })
 api.get('/cards', (req, res) => {
   const chapter = req.query.chapterId === undefined ? null : Number(req.query.chapterId)
   if (chapter !== null && !chapterIds.has(chapter)) return apiError(res, 400, '章节无效。')
-  const cards = db.prepare(`SELECT ${cardSummary} FROM cards WHERE id NOT LIKE 'source-%' AND (? IS NULL OR chapter_id=?)
+  const cards = db.prepare(`SELECT ${cardSummary} FROM cards WHERE (? IS NULL OR chapter_id=?)
     ORDER BY chapter_id, source_start IS NULL, source_start, rowid`).all(chapter, chapter)
   const search = tidy(req.query.q).toLowerCase().slice(0, 80)
   res.json(search ? cards.filter(card => `${card.title} ${card.section} ${card.prompt}`.toLowerCase().includes(search)) : cards)
@@ -124,14 +128,14 @@ api.get('/cards', (req, res) => {
 api.get('/cards/draw', (req, res) => {
   const chapter = req.query.chapterId === undefined ? null : Number(req.query.chapterId)
   if (chapter !== null && !chapterIds.has(chapter)) return apiError(res, 400, '章节无效。')
-  const cards = db.prepare(`SELECT ${cardSummary} FROM cards WHERE id NOT LIKE 'source-%' AND (? IS NULL OR chapter_id=?)`).all(chapter, chapter)
+  const cards = db.prepare(`SELECT ${cardSummary} FROM cards WHERE (? IS NULL OR chapter_id=?)`).all(chapter, chapter)
   const candidates = cards.filter(card => card.id !== req.query.exclude)
   const pool = candidates.length ? candidates : cards
   if (!pool.length) return apiError(res, 404, '这个范围暂无卡片。')
   res.json(pool[randomInt(pool.length)])
 })
 api.get('/cards/:id', (req, res) => {
-  const card = db.prepare(`SELECT ${cardSummary} FROM cards WHERE id=? AND id NOT LIKE 'source-%'`).get(req.params.id)
+  const card = db.prepare(`SELECT ${cardSummary} FROM cards WHERE id=?`).get(req.params.id)
   if (!card) return apiError(res, 404, '未找到卡片。')
   res.json(card)
 })
@@ -184,27 +188,15 @@ function listRecordings(req, res, admin) {
 api.get('/recordings', requireLogin, (req, res) => listRecordings(req, res, false))
 api.get('/admin/recordings', requireAdmin, (req, res) => listRecordings(req, res, true))
 
-const isMp4 = audio => audio.toString('ascii', 4, 8) === 'ftyp'
-const mimeSignatures = {
-  'audio/webm': audio => audio.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3])),
-  'audio/mp4': isMp4,
-  'audio/x-m4a': isMp4,
-  'audio/ogg': audio => audio.toString('ascii', 0, 4) === 'OggS',
-  'audio/wav': audio => audio.toString('ascii', 0, 4) === 'RIFF' && audio.toString('ascii', 8, 12) === 'WAVE',
-  'audio/mpeg': audio => audio.toString('ascii', 0, 3) === 'ID3' || (audio[0] === 255 && (audio[1] & 224) === 224),
-}
-api.post('/recordings', requireLogin, express.raw({ type: 'audio/*', limit: '20mb' }), (req, res) => {
-  const mime = (req.get('Content-Type') || '').split(';')[0].trim().toLowerCase()
-  const audio = req.body
+api.post('/recordings', requireLogin, audioBody, (req, res) => {
   const duration = Number(req.query.duration ?? 0)
   const cardId = tidy(req.query.cardId)
-  if (!Number.isInteger(duration) || duration < 0 || duration > 180 || !cardId) {
+  if (!validDuration(duration) || !cardId) {
     return apiError(res, 400, '录音时长上限为 3 分钟，请选择有效卡片。')
   }
-  if (!Object.hasOwn(mimeSignatures, mime) || !Buffer.isBuffer(audio) || audio.length < 16 || !mimeSignatures[mime](audio)) {
-    return apiError(res, 415, '无法识别这段音频，请上传 WebM、M4A、OGG、WAV 或 MP3。')
-  }
-  if (!db.prepare("SELECT 1 FROM cards WHERE id=? AND id NOT LIKE 'source-%'").get(cardId)) return apiError(res, 404, '未找到卡片。')
+  const { audio, mime, error } = readAudio(req)
+  if (error) return apiError(res, 415, error)
+  if (!db.prepare('SELECT 1 FROM cards WHERE id=?').get(cardId)) return apiError(res, 404, '未找到卡片。')
   const idempotencyKey = req.get('Idempotency-Key')
   if (idempotencyKey && !/^[a-zA-Z0-9_-]{16,80}$/.test(idempotencyKey)) return apiError(res, 400, '提交标识无效。')
   const id = idempotencyKey ? hashToken(`${req.user.id}:${idempotencyKey}`) : randomUUID()
@@ -218,17 +210,7 @@ api.post('/recordings', requireLogin, express.raw({ type: 'audio/*', limit: '20m
 api.get('/recordings/:id/audio', requireLogin, (req, res) => {
   const row = db.prepare('SELECT user_id, audio, mime FROM recordings WHERE id=?').get(req.params.id)
   if (!row || (row.user_id !== req.user.id && req.user.role !== 'admin')) return apiError(res, 404, '未找到录音。')
-  const audio = Buffer.from(row.audio)
-  res.type(row.mime).set('Accept-Ranges', 'bytes')
-  const range = req.get('Range')
-  if (!range) return res.send(audio)
-  const match = range.match(/^bytes=(\d*)-(\d*)$/)
-  const start = match?.[1] ? Number(match[1]) : Math.max(0, audio.length - Number(match?.[2]))
-  const end = match?.[1] && match[2] ? Math.min(Number(match[2]), audio.length - 1) : audio.length - 1
-  if (!match || (!match[1] && !match[2]) || !Number.isSafeInteger(start) || start > end) {
-    return res.status(416).set('Content-Range', `bytes */${audio.length}`).end()
-  }
-  res.status(206).set('Content-Range', `bytes ${start}-${end}/${audio.length}`).send(audio.subarray(start, end + 1))
+  return sendAudio(req, res, row)
 })
 api.put('/admin/recordings/:id/review', requireAdmin, (req, res) => {
   const { mastery, accuracy, clarity, transfer } = req.body ?? {}

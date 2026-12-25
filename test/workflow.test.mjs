@@ -5,7 +5,9 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { once } from 'node:events'
+import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
+import { dailyToday, shiftMonth } from '../shared/daily-dates.js'
 
 function waveFixture() {
   const rate = 8000
@@ -78,6 +80,41 @@ test('students submit private audio and receive a persistent admin review', { ti
   const { token: student } = await authenticate('register', 'student_one', { name: '同学一', role: 'admin' })
   const { token: other } = await authenticate('register', 'student_two', { name: '同学二' })
   const { token: admin } = await authenticate('login', 'admin')
+  const today = dailyToday()
+  const audio = waveFixture()
+  const dailyRoute = `/daily-cards/${today}/audio`
+  const saveDaily = { token: student, method: 'PUT', body: audio }
+  await json('/daily-cards', {}, 401)
+  await json('/admin/daily-cards/calendar', { token: other }, 403)
+  await json(`/admin/daily-cards?day=${today}`, { token: other }, 403)
+  await json('/daily-cards?month=2026-99', { token: student }, 400)
+  await json('/daily-cards/2000-01-01/audio', saveDaily, 409)
+  await json(`${dailyRoute}?duration=181`, saveDaily, 400)
+  await json(dailyRoute, { ...saveDaily, body: Buffer.alloc(32) }, 415)
+  const firstDaily = await json(`${dailyRoute}?duration=1`, saveDaily)
+  assert.equal(firstDaily.duration, 1)
+  assert.deepEqual(await json(`${dailyRoute}?duration=1`, saveDaily), firstDaily)
+  const revisedDaily = Buffer.from(audio)
+  revisedDaily.writeInt16LE(100, 44)
+  await json(`${dailyRoute}?duration=1`, { ...saveDaily, body: revisedDaily })
+  const personalDaily = await json('/daily-cards', { token: student })
+  assert.equal(personalDaily.entries.length, 1)
+  assert.equal(personalDaily.entries[0].duration, 1)
+  assert.deepEqual(Buffer.from(await (await request(dailyRoute, { token: student })).arrayBuffer()), revisedDaily)
+  assert.equal((await request(dailyRoute)).status, 401)
+  assert.equal((await request(dailyRoute, { token: other })).status, 404)
+  assert.deepEqual((await json('/daily-cards', { token: other })).entries, [])
+  assert.deepEqual((await json(`/daily-cards?month=${shiftMonth(today.slice(0, 7), -1)}`, { token: student })).entries, [])
+  assert.deepEqual((await json('/admin/daily-cards/calendar', { token: admin })).entries, [{ day: today, count: 1 }])
+  const adminDaily = await json(`/admin/daily-cards?day=${today}`, { token: admin })
+  assert.equal(adminDaily.items[0].name, '同学一')
+  const dailyAdminAudio = `/admin/daily-cards/${today}/audio/${adminDaily.items[0].userId}`
+  assert.equal((await request(dailyAdminAudio, { token: other })).status, 403)
+  const dailyRange = await request(dailyAdminAudio, { token: admin, headers: { Range: 'bytes=40-49' } })
+  assert.equal(dailyRange.status, 206)
+  assert.deepEqual(Buffer.from(await dailyRange.arrayBuffer()), revisedDaily.subarray(40, 50))
+  assert.equal(adminDaily.hasMore, false)
+  await json('/admin/daily-cards?day=2026-02-30', { token: admin }, 400)
   assert.equal((await request('/admin/recordings', { token: student })).status, 403)
   const chapters = await json('/chapters')
   assert.equal(chapters.length, 44)
@@ -93,7 +130,6 @@ test('students submit private audio and receive a persistent admin review', { ti
   const custom = await json('/cards', { token: admin, method: 'POST', body: add }, 201)
   assert.equal((await json('/cards?q=测试知识卡'))[0].id, custom.id)
 
-  const audio = waveFixture()
   const upload = { token: student, method: 'POST', body: audio, headers: { 'Idempotency-Key': randomUUID() } }
   const route = `/recordings?cardId=${card.id}&duration=1`
   const record = await json(route, upload, 201)
@@ -110,7 +146,17 @@ test('students submit private audio and receive a persistent admin review', { ti
   await json(`/admin/recordings/${record.id}/review`, { token: admin, method: 'PUT', body: review })
 
   await stop()
+  const historyDay = `${shiftMonth(today.slice(0, 7), -1)}-15`
+  const fixture = new DatabaseSync(join(directory, 'physics.sqlite'))
+  fixture.prepare(`INSERT INTO daily_cards (user_id, day, content, updated_at)
+    SELECT id, ?, ?, ? FROM users WHERE username='student_one'`)
+    .run(historyDay, '以前学习了光的反射。', `${historyDay}T04:00:00.000Z`)
+  fixture.close()
   origin = await start()
+  assert.equal((await json('/daily-cards', { token: student })).entries[0].duration, 1)
+  assert.deepEqual(Buffer.from(await (await request(dailyRoute, { token: student })).arrayBuffer()), revisedDaily)
+  assert.equal((await json(`/daily-cards?month=${historyDay.slice(0, 7)}`, { token: student })).entries[0].day, historyDay)
+  assert.equal((await json(`/admin/daily-cards?day=${historyDay}`, { token: admin })).items[0].content, '以前学习了光的反射。')
   const result = await json('/recordings?status=reviewed', { token: student })
   assert.equal(result.items[0].feedback, review.feedback)
   assert.equal(result.items[0].mastery, 'partial')

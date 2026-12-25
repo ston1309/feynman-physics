@@ -5,8 +5,8 @@ import { Atom, CheckCircle2, Mic, RefreshCw, Square, Upload, X } from 'lucide-vu
 import { api, chapterNumber, durationLabel } from './api'
 import ReferencePane from './ReferencePane.vue'
 
-const props = defineProps({ card: { type: Object, required: true }, user: { type: Object, default: null } })
-const emit = defineEmits(['close', 'login', 'submitted'])
+const props = defineProps({ card: { type: Object, required: true }, user: { type: Object, default: null }, dailyDay: String })
+const emit = defineEmits(['close', 'login', 'submitted', 'daily-saved'])
 const dialog = ref()
 const fileInput = ref()
 const state = ref('idle')
@@ -129,8 +129,14 @@ async function submit() {
   state.value = 'saving'
   error.value = ''
   try {
-    const params = new URLSearchParams({ cardId: props.card.id, duration: String(elapsed.value) })
-    await api(`/recordings?${params}`, { method: 'POST', body: blob, headers: { 'Idempotency-Key': key } })
+    const params = new URLSearchParams({ duration: String(elapsed.value) })
+    if (props.dailyDay) {
+      const saved = await api(`/daily-cards/${props.dailyDay}/audio?${params}`, { method: 'PUT', body: blob })
+      emit('daily-saved', saved)
+    } else {
+      params.set('cardId', props.card.id)
+      await api(`/recordings?${params}`, { method: 'POST', body: blob, headers: { 'Idempotency-Key': key } })
+    }
     state.value = 'submitted'
     await nextTick()
     dialog.value?.querySelector('.success-panel button')?.focus()
@@ -154,21 +160,21 @@ function close() {
       <article class="question-card">
         <div class="question-copy">
           <Atom class="question-emblem" :size="32" :stroke-width="1.1" aria-hidden="true" />
-          <p class="question-series">第{{ chapterNumber(card.chapterId) }}章 · {{ card.section }}</p>
+          <p class="question-series">{{ dailyDay ? card.section : `第${chapterNumber(card.chapterId)}章 · ${card.section}` }}</p>
           <h2 id="practice-title">{{ card.title }}</h2>
           <p class="practice-question">{{ card.prompt }}</p>
         </div>
-        <ChapterArt class="question-art" :chapter-id="card.chapterId" />
+        <ChapterArt v-if="!dailyDay" class="question-art" :chapter-id="card.chapterId" />
       </article>
       <div class="practice-work">
       <div v-if="state === 'submitted'" class="success-panel">
         <CheckCircle2 :size="28" />
-        <div><strong>讲解已提交</strong><p>管理员评阅后，你可以在「我的讲解」里查看反馈。</p></div>
-        <button type="button" class="button primary" @click="$emit('submitted')">查看我的讲解</button>
+        <div><strong>{{ dailyDay ? '今日录音已保存' : '讲解已提交' }}</strong><p>{{ dailyDay ? '点学习日历上的日期即可回听。' : '管理员评阅后，你可以在「我的讲解」里查看反馈。' }}</p></div>
+        <button type="button" class="button primary" @click="dailyDay ? close() : $emit('submitted')">{{ dailyDay ? '返回学习牌' : '查看我的讲解' }}</button>
       </div>
       <div v-else class="recorder">
         <div class="record-title"><Mic :size="26" :stroke-width="1.6" /><h3>录音讲解</h3></div>
-        <p class="record-guide">用自己的话说清概念、原因和一个例子。录音仅本人和管理员可听。</p>
+        <p class="record-guide">{{ dailyDay ? '试着说出一个概念、一个例子，或一个还没想通的问题。' : '用自己的话说清概念、原因和一个例子。' }}录音仅本人和管理员可听。</p>
         <div v-if="state === 'recording'" class="record-actions">
           <span class="recording-time"><i></i>{{ durationLabel(elapsed) }} / 03:00</span>
           <button type="button" class="button primary" @click="stop"><Square :size="16" /> 结束录音</button>
@@ -177,7 +183,7 @@ function close() {
           <audio :src="url" controls preload="metadata"></audio>
           <div class="record-actions">
             <button type="button" class="button secondary" :disabled="state === 'saving'" @click="resetClip"><RefreshCw :size="16" /> 重新录制</button>
-            <button type="button" class="button primary" :disabled="state === 'saving'" @click="submit">{{ state === 'saving' ? '正在提交…' : '提交讲解' }}</button>
+            <button type="button" class="button primary" :disabled="state === 'saving'" @click="submit">{{ state === 'saving' ? '正在提交…' : dailyDay ? '保存录音' : '提交讲解' }}</button>
           </div>
         </template>
         <p v-else-if="state === 'requesting'" class="muted" role="status">正在准备音频…</p>
@@ -190,7 +196,7 @@ function close() {
         <p v-if="!canRecord" class="muted">当前页面无法直接访问麦克风，可以上传已录制的音频。</p>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
       </div>
-      <ReferencePane :card-id="card.id" />
+      <ReferencePane v-if="!dailyDay" :card-id="card.id" />
       </div>
     </div>
   </dialog>

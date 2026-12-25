@@ -42,9 +42,15 @@ npm.cmd start
 | GET | `/admin/recordings?status=pending` | 管理员查看讲解 |
 | PUT | `/admin/recordings/:id/review` | 保存评阅 |
 | POST | `/cards` | 管理员添加卡片 |
+| GET | `/daily-cards?month=YYYY-MM` | 查看本人当月学习牌，省略月份时读取北京时间当前月 |
+| PUT | `/daily-cards/:day/audio?duration=…` | 上传或替换今日学习牌录音，日期为 `YYYY-MM-DD`，正文为音频字节 |
+| GET | `/daily-cards/:day/audio` | 回放本人的学习牌录音 |
+| GET | `/admin/daily-cards/calendar?month=YYYY-MM` | 查看指定月份内各日期的学习牌数量 |
+| GET | `/admin/daily-cards?day=YYYY-MM-DD&offset=0` | 查看指定日期的学习牌，按页返回 |
+| GET | `/admin/daily-cards/:day/audio/:userId` | 管理员回放指定账号的学习牌录音 |
 
 原生录音上传需设置真实的音频类型，如 `audio/mp4` 或 `audio/webm`。Web 录音限制为 3 分钟，服务端限制单文件 20 MB 并校验常见音频容器签名。重试时可使用同一个 `Idempotency-Key`，避免重复提交。微信小程序可读取录音文件为二进制后按此契约提交。
 
 公网运行需要支持常驻 Node.js 进程的主机、HTTPS 和持久化数据目录。可以通过项目根目录的 `.env` 或进程环境设置 `HOST`、`PORT`、`DATA_DIR` 和 `COOKIE_SECURE=1`，在首次启动前可设置 `ADMIN_USERNAME`、`ADMIN_PASSWORD` 初始化管理员。手机浏览器通过 HTTPS 才能调用麦克风，桌面本机可使用回环地址。录音和评阅保存在 SQLite 中，部署时将数据目录纳入备份。
 
-运行 `npm.cmd test` 验证录音访问权限、评阅持久化和新增卡片流程。运行 `npm.cmd run import:cards` 读取卡片索引并打印卡片和专题数量。
+运行 `npm.cmd test` 验证录音访问权限、评阅持久化和新增卡片流程。运行 `npm.cmd run import:cards` 校验教材卡片索引并打印分章数量。

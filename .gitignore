@@ -3,7 +3,10 @@ dist/
 data/
 .env
 
+/content/*
+/output/physics_cards/*
+/output/*
+/tmp/*
 
-/老谭初中物理小考点卡片/*
-/老谭初中物理小考点卡片.zip
+/content1/*
 /content.zip

@@ -2,10 +2,12 @@
 import ChapterArt from './ChapterArt.vue'
 import { computed, onMounted, ref } from 'vue'
 import {
-  BookOpen, ClipboardCheck, LogIn, LogOut, Mic, Plus, Search, Shuffle, Sparkle, X,
+  BookOpen, CalendarDays, ClipboardCheck, LogIn, LogOut, Mic, Plus, Search, Shuffle, Sparkle, X,
 } from 'lucide-vue-next'
 import { api, chapterNumber } from './api'
 import AuthDialog from './AuthDialog.vue'
+import AdminDailyPage from './AdminDailyPage.vue'
+import DailyPage from './DailyPage.vue'
 import DrawTable from './DrawTable.vue'
 import MeteorBackdrop from './MeteorBackdrop.vue'
 import ZodiacWheel from './ZodiacWheel.vue'
@@ -33,6 +35,7 @@ const notice = ref('')
 const total = computed(() => chapters.value.reduce((count, item) => count + item.count, 0))
 const currentChapter = computed(() => chapters.value.find(item => item.id === chapter.value))
 const nav = [
+  { id: 'daily', title: '每日一牌' },
   { id: 'home', title: '抽卡练习' },
   { id: 'library', title: '章节卡库' },
   { id: 'records', title: '我的讲解' },
@@ -104,13 +107,13 @@ async function logout() {
   try {
     await api('/auth/logout', { method: 'POST' })
     user.value = null
-    if (page.value === 'admin') navigate('home')
+    if (['admin', 'admin-daily'].includes(page.value)) navigate('home')
   } catch (err) { notice.value = err.message }
 }
 function signedIn(account) {
   user.value = account
   auth.value = false
-  if (account.role === 'admin' && !card.value) navigate('admin')
+  if (account.role === 'admin' && !card.value && page.value !== 'daily') navigate('admin')
 }
 function submitted() {
   card.value = null
@@ -135,7 +138,7 @@ async function cardSaved(created) {
           <button v-for="item in nav" :key="item.id" type="button" :aria-current="page === item.id ? 'page' : undefined" @click="navigate(item.id)">{{ item.title }}</button>
         </nav>
         <div class="top-actions">
-          <button v-if="user?.role === 'admin'" type="button" class="button secondary compact" :aria-current="page === 'admin' ? 'page' : undefined" @click="navigate('admin')"><ClipboardCheck :size="17" /> 评阅</button>
+          <button v-if="user?.role === 'admin'" type="button" class="button secondary compact" :aria-current="['admin', 'admin-daily'].includes(page) ? 'page' : undefined" @click="navigate('admin')"><ClipboardCheck :size="17" /> 评阅</button>
           <template v-if="user">
             <div class="identity"><span class="avatar">{{ user.name.slice(0, 1) }}</span><strong>{{ user.name }}</strong></div>
             <button type="button" class="icon-button" aria-label="退出登录" @click="logout"><LogOut :size="18" /></button>
@@ -144,7 +147,7 @@ async function cardSaved(created) {
         </div>
       </header>
 
-      <main class="main" :class="{ 'home-main': page === 'home' }">
+      <main class="main" :class="{ 'home-main': page === 'home', 'daily-main': page === 'daily' }">
         <p v-if="notice" class="notice" role="status">{{ notice }} <button type="button" class="icon-button" aria-label="关闭提示" @click="notice = ''"><X :size="16" /></button></p>
         <template v-if="page === 'home'">
           <div class="zodiac-background" aria-hidden="true"><ZodiacWheel /><MeteorBackdrop /></div>
@@ -162,6 +165,10 @@ async function cardSaved(created) {
             </div>
           </section>
         </template>
+
+        <DailyPage v-else-if="page === 'daily'" :key="user?.id ?? 'guest'" :user="user" @login="auth = true" />
+
+        <AdminDailyPage v-else-if="page === 'admin-daily' && user?.role === 'admin'" @reviews="navigate('admin')" />
 
         <template v-else-if="page === 'library'">
           <div class="page-heading page-actions">
@@ -195,7 +202,10 @@ async function cardSaved(created) {
         <template v-else>
           <div class="page-heading page-actions">
             <div><h1>{{ headings[page][0] }}</h1><p>{{ headings[page][1] }}</p></div>
-            <button v-if="page === 'admin' && user?.role === 'admin'" type="button" class="button primary" @click="newCard = true"><Plus :size="19" /> 添加知识卡</button>
+            <div v-if="page === 'admin' && user?.role === 'admin'" class="page-buttons">
+              <button type="button" class="button secondary" @click="navigate('admin-daily')"><CalendarDays :size="17" /> 学习牌记录</button>
+              <button type="button" class="button primary" @click="newCard = true"><Plus :size="19" /> 添加知识卡</button>
+            </div>
           </div>
           <div v-if="!user" class="empty"><span class="round-icon"><Mic :size="24" /></span><h3>登录后查看讲解记录</h3><button class="button primary" type="button" @click="auth = true"><LogIn :size="17" /> 登录</button></div>
           <RecordsPanel v-else :key="page" :admin="page === 'admin'" @browse="navigate('home')" />

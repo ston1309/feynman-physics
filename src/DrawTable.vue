@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { Shuffle } from 'lucide-vue-next'
 import back from './assets/tarot-back.webp'
+import TwinklingStars from './TwinklingStars.vue'
 import { useVisibleMotion } from './useVisibleMotion'
 
 defineProps({ chapters: Array, busy: Boolean, disabled: Boolean, turning: Number })
@@ -10,11 +11,6 @@ const range = defineModel({ type: [String, Number], default: '' })
 const fan = ref(null)
 const deckVisible = useVisibleMotion(fan, 0.25)
 const positions = ['左侧', '中间', '右侧']
-const stars = [
-  [4, 63], [8, 34], [12, 54], [15, 19], [19, 37], [23, 67], [25, 10],
-  [30, 78], [33, 24], [38, 7], [45, 71], [52, 16], [57, 85], [62, 25],
-  [69, 9], [73, 55], [77, 31], [81, 70], [85, 13], [89, 48], [94, 31], [97, 72],
-]
 </script>
 
 <template>
@@ -24,10 +20,7 @@ const stars = [
       <p>抽一张物理卡，用自己的话讲给同学听。</p>
     </div>
     <div class="deck">
-      <div class="star-chart" :class="{ 'is-twinkling': deckVisible }" aria-hidden="true">
-        <i v-for="([x, y], index) in stars" :key="index"
-          :style="{ '--x': x + '%', '--y': y + '%', '--phase': -(index * 1.31) + 's' }"></i>
-      </div>
+      <TwinklingStars :active="deckVisible" />
       <div ref="fan" class="deck-fan" :class="{ 'is-lit': deckVisible }" role="group" aria-label="选择任意一张牌随机抽卡" :aria-busy="busy">
         <button v-for="(position, index) in positions" :key="position" class="deck-card"
           :class="['deck-card-' + index, { turning: turning === index }]" type="button"
