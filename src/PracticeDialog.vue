@@ -1,12 +1,12 @@
 <script setup>
 import ChapterArt from './ChapterArt.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Atom, CheckCircle2, Mic, RefreshCw, Square, Upload, X } from 'lucide-vue-next'
+import { Atom, CheckCircle2, Mic, Pencil, RefreshCw, Square, Upload, X } from 'lucide-vue-next'
 import { api, chapterNumber, durationLabel } from './api'
 import ReferencePane from './ReferencePane.vue'
 
 const props = defineProps({ card: { type: Object, required: true }, user: { type: Object, default: null }, dailyDay: String })
-const emit = defineEmits(['close', 'login', 'submitted', 'daily-saved'])
+const emit = defineEmits(['close', 'login', 'submitted', 'daily-saved', 'edit'])
 const dialog = ref()
 const fileInput = ref()
 const state = ref('idle')
@@ -54,7 +54,7 @@ function stop() {
   releaseMic()
 }
 async function record() {
-  if (!props.user) return emit('login')
+  if (!props.user && !props.dailyDay) return emit('login')
   resetClip()
   state.value = 'requesting'
   try {
@@ -126,6 +126,7 @@ async function selectFile(event) {
 }
 
 async function submit() {
+  if (!props.user) return emit('login')
   state.value = 'saving'
   error.value = ''
   try {
@@ -183,7 +184,7 @@ function close() {
           <audio :src="url" controls preload="metadata"></audio>
           <div class="record-actions">
             <button type="button" class="button secondary" :disabled="state === 'saving'" @click="resetClip"><RefreshCw :size="16" /> 重新录制</button>
-            <button type="button" class="button primary" :disabled="state === 'saving'" @click="submit">{{ state === 'saving' ? '正在提交…' : dailyDay ? '保存录音' : '提交讲解' }}</button>
+            <button type="button" class="button primary" :disabled="state === 'saving'" @click="submit">{{ state === 'saving' ? '正在提交…' : dailyDay ? (user ? '保存录音' : '上传录音') : '提交讲解' }}</button>
           </div>
         </template>
         <p v-else-if="state === 'requesting'" class="muted" role="status">正在准备音频…</p>
@@ -197,6 +198,10 @@ function close() {
         <p v-if="error" class="error" role="alert">{{ error }}</p>
       </div>
       <ReferencePane v-if="!dailyDay" :card-id="card.id" />
+      <button v-if="!dailyDay && user?.role === 'admin' && state === 'idle'" type="button"
+        class="button secondary compact" @click="$emit('edit')">
+        <Pencil :size="16" /> 编辑卡片
+      </button>
       </div>
     </div>
   </dialog>

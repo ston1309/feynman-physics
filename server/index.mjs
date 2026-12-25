@@ -150,7 +150,17 @@ api.get('/lessons/:id', (req, res) => {
   if (!lesson) return apiError(res, 404, '未找到原文章节。')
   res.json(lesson)
 })
-api.post('/cards', requireAdmin, (req, res) => {
+function editableCard(id) {
+  const row = db.prepare(`SELECT ${cardSummary}, points, reference FROM cards WHERE id=?`).get(id)
+  if (!row) return null
+  return { ...row, points: JSON.parse(row.points), revision: hashToken(JSON.stringify(row)) }
+}
+api.get('/admin/cards/:id', requireAdmin, (req, res) => {
+  const card = editableCard(req.params.id)
+  if (!card) return apiError(res, 404, '未找到卡片。')
+  res.json(card)
+})
+function saveCard(req, res) {
   const { chapterId, points } = req.body ?? {}
   const title = tidy(req.body?.title)
   const section = tidy(req.body?.section)
@@ -161,11 +171,36 @@ api.post('/cards', requireAdmin, (req, res) => {
       points.length > 10 || points.some(point => !tidy(point) || point.length > 120)) {
     return apiError(res, 400, '请填写有效的章节、课节、卡片标题和讲解任务。')
   }
-  const id = randomUUID()
-  db.prepare('INSERT INTO cards VALUES (?,?,NULL,?,?,?,?,?,NULL,NULL)')
-    .run(id, chapterId, section, title, prompt, JSON.stringify(points.map(tidy)), reference)
-  res.status(201).json({ id, chapterId, section, title, prompt })
-})
+  const id = req.params.id ?? randomUUID()
+  const values = [chapterId, section, title, prompt, JSON.stringify(points.map(tidy)), reference]
+  const summary = { id, chapterId, section, title, prompt }
+  if (!req.params.id) {
+    db.prepare('INSERT INTO cards VALUES (?,?,NULL,?,?,?,?,?,NULL,NULL)').run(id, ...values)
+    return res.status(201).json(summary)
+  }
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const current = editableCard(id)
+    if (!current) {
+      db.exec('ROLLBACK')
+      return apiError(res, 404, '未找到卡片。')
+    }
+    if (req.body.revision !== undefined && req.body.revision !== current.revision) {
+      db.exec('ROLLBACK')
+      return apiError(res, 409, '卡片已被修改，请重新打开编辑窗口查看最新内容。')
+    }
+    db.prepare(`UPDATE cards SET chapter_id=?, section=?, title=?, prompt=?, points=?, reference=?
+      WHERE id=?`).run(...values, id)
+    db.prepare('INSERT INTO edited_cards (card_id) VALUES (?) ON CONFLICT DO NOTHING').run(id)
+    db.exec('COMMIT')
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
+  res.json(summary)
+}
+api.post('/cards', requireAdmin, saveCard)
+api.put('/cards/:id', requireAdmin, saveCard)
 
 const recordingFields = `r.id, r.card_id AS cardId, c.title AS cardTitle, c.chapter_id AS chapterId,
   u.name AS studentName, u.username, r.duration, r.created_at AS createdAt,

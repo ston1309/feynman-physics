@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { LogIn, Mic } from 'lucide-vue-next'
+import { Mic } from 'lucide-vue-next'
 import { api, base, durationLabel } from './api'
 import DailyCalendar from './DailyCalendar.vue'
 import MeteorBackdrop from './MeteorBackdrop.vue'
@@ -49,11 +49,11 @@ const recordingCard = computed(() => ({
 let request = 0
 
 async function loadMonth() {
-  if (!props.user) return
   const version = ++request
   entries.value = []
   loadError.value = ''
-  loading.value = true
+  loading.value = Boolean(props.user)
+  if (!props.user) return
   try {
     const result = await api(`/daily-cards?month=${month.value}`)
     if (version === request) entries.value = result.entries
@@ -63,7 +63,12 @@ async function loadMonth() {
     if (version === request) loading.value = false
   }
 }
-watch(month, loadMonth, { immediate: true })
+watch([month, () => props.user?.id], loadMonth, { immediate: true })
+watch(() => props.user?.id, (id, previousId) => {
+  if (!previousId || id === previousId) return
+  recordingDay.value = null
+  selectDay(today.value)
+})
 
 function selectDay(day) {
   status.value = ''
@@ -105,7 +110,6 @@ async function flipCard() {
   face.value?.focus({ preventScroll: true })
 }
 function openRecorder() {
-  if (!props.user) return emit('login')
   if (!isToday.value) return
   recordingDay.value = selected.value
   status.value = ''
@@ -160,13 +164,12 @@ function recordingSaved(entry) {
         <div v-else-if="isToday" class="daily-entry">
           <button class="daily-card-back" type="button" aria-label="翻开牌背" @click="flipCard"><img :src="back" width="450" height="675" alt="" /></button>
           <button ref="reopen" class="button primary daily-open" type="button" @click="flipCard">{{ ownEntry ? '翻开今日学习牌' : '翻开今日空白牌' }}</button>
-          <p v-if="!user" class="muted">登录后可以录制并保存学习回顾。</p>
+          <p v-if="!user" class="muted">可以先录音，上传时再登录或注册。</p>
         </div>
         <div v-else class="daily-message">
           <time :datetime="selected">{{ label(selected) }}</time>
           <p>{{ user ? '这一天没有学习记录。' : '登录后可以回听自己的学习牌。' }}</p>
-          <button v-if="!user" type="button" class="button primary" @click="emit('login')"><LogIn :size="16" /> 登录</button>
-          <button v-else type="button" class="button secondary" @click="selectDay(today)">回到今天</button>
+          <button type="button" class="button secondary" @click="selectDay(today)">回到今天</button>
         </div>
         <p v-if="status" class="daily-status" role="status">{{ status }}</p>
       </section>

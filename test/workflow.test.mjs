@@ -129,6 +129,16 @@ test('students submit private audio and receive a persistent admin review', { ti
   await json('/cards', { token: student, method: 'POST', body: add }, 403)
   const custom = await json('/cards', { token: admin, method: 'POST', body: add }, 201)
   assert.equal((await json('/cards?q=测试知识卡'))[0].id, custom.id)
+  const editPath = '/cards/laotan-01-01'
+  await json('/admin' + editPath, { token: student }, 403)
+  const original = await json('/admin' + editPath, { token: admin })
+  const changed = { ...original, title: '修订后的测量卡', points: ['读数'], reference: original.reference + '\n\n注意单位。' }
+  const edit = { token: admin, method: 'PUT', body: changed }
+  await json(editPath, { ...edit, token: student }, 403)
+  await json(editPath, { ...edit, body: { ...changed, title: '' } }, 400)
+  await json('/cards/missing', edit, 404)
+  assert.equal((await json(editPath, edit)).id, original.id)
+  await json(editPath, edit, 409)
 
   const upload = { token: student, method: 'POST', body: audio, headers: { 'Idempotency-Key': randomUUID() } }
   const route = `/recordings?cardId=${card.id}&duration=1`
@@ -153,6 +163,10 @@ test('students submit private audio and receive a persistent admin review', { ti
     .run(historyDay, '以前学习了光的反射。', `${historyDay}T04:00:00.000Z`)
   fixture.close()
   origin = await start()
+  assert.equal((await json(editPath)).title, changed.title)
+  const editedReference = await json(editPath + '/reference')
+  assert.equal(editedReference.reference, changed.reference)
+  assert.deepEqual(editedReference.points, changed.points)
   assert.equal((await json('/daily-cards', { token: student })).entries[0].duration, 1)
   assert.deepEqual(Buffer.from(await (await request(dailyRoute, { token: student })).arrayBuffer()), revisedDaily)
   assert.equal((await json(`/daily-cards?month=${historyDay.slice(0, 7)}`, { token: student })).entries[0].day, historyDay)

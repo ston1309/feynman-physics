@@ -33,6 +33,9 @@ export function openStore(directory) {
       section TEXT NOT NULL, title TEXT NOT NULL, prompt TEXT NOT NULL,
       points TEXT NOT NULL, reference TEXT NOT NULL, source_start INTEGER, source_end INTEGER
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS edited_cards (
+      card_id TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS recordings (
       id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
       card_id TEXT NOT NULL REFERENCES cards(id), audio BLOB NOT NULL,
@@ -65,10 +68,13 @@ export function openStore(directory) {
   const { catalog, cards, lessons } = readCards()
   const insert = db.prepare(`INSERT INTO cards VALUES (?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET reference = excluded.reference
-    WHERE cards.reference <> excluded.reference`)
+    WHERE cards.reference <> excluded.reference
+      AND NOT EXISTS (SELECT 1 FROM edited_cards WHERE card_id = cards.id)`)
   db.exec('BEGIN IMMEDIATE')
   try {
-    db.exec("DELETE FROM cards WHERE id LIKE 'source-%' AND id NOT IN (SELECT card_id FROM recordings)")
+    db.exec(`DELETE FROM cards WHERE id LIKE 'source-%'
+      AND id NOT IN (SELECT card_id FROM recordings)
+      AND id NOT IN (SELECT card_id FROM edited_cards)`)
     for (const card of cards) insert.run(card.id, card.chapterId, card.lessonId, card.section,
       card.title, card.prompt, JSON.stringify(card.points), card.reference, card.start, card.end)
     if (!db.prepare("SELECT 1 FROM users WHERE role = 'admin'").get()) {

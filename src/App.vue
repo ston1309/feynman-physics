@@ -28,6 +28,7 @@ const card = ref(null)
 const lastDrawn = ref('')
 const auth = ref(false)
 const newCard = ref(false)
+const editing = ref(false)
 const loading = ref(true)
 const drawing = ref(false)
 const turning = ref(null)
@@ -120,11 +121,18 @@ function submitted() {
   card.value = null
   navigate('records')
 }
-async function cardSaved(created) {
+async function cardSaved(saved) {
+  const updated = editing.value
+  editing.value = false
   newCard.value = false
-  navigate('library', created.chapterId)
+  if (updated) {
+    card.value = saved
+    if (page.value === 'library' && chapter.value) chapter.value = saved.chapterId
+  } else {
+    navigate('library', saved.chapterId)
+  }
   await loadCatalog()
-  if (!error.value) notice.value = '卡片已发布。'
+  if (!error.value) notice.value = updated ? '卡片已更新。' : '卡片已发布。'
 }
 </script>
 
@@ -167,7 +175,7 @@ async function cardSaved(created) {
           </section>
         </template>
 
-        <DailyPage v-else-if="page === 'daily'" :key="user?.id ?? 'guest'" :user="user" @login="auth = true" />
+        <DailyPage v-else-if="page === 'daily'" :user="user" @login="auth = true" />
 
         <AdminDailyPage v-else-if="page === 'admin-daily' && user?.role === 'admin'" @reviews="navigate('admin')" />
 
@@ -212,8 +220,9 @@ async function cardSaved(created) {
       </main>
     </div>
 
-    <PracticeDialog v-if="card" :key="card.id" :card="card" :user="user" @close="card = null" @login="auth = true" @submitted="submitted" />
+    <PracticeDialog v-if="card && !editing" :key="card.id" :card="card" :user="user" @close="card = null" @login="auth = true" @submitted="submitted" @edit="editing = true" />
     <AuthDialog v-if="auth" @close="auth = false" @authenticated="signedIn" />
-    <NewCardDialog v-if="newCard" :chapters="chapters" @close="newCard = false" @saved="cardSaved" />
+    <NewCardDialog v-if="newCard || editing" :card="editing ? card : null" :chapters="chapters"
+      @close="newCard = false; editing = false" @saved="cardSaved" />
   </div>
 </template>
