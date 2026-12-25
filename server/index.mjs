@@ -27,7 +27,7 @@ const chapterIds = new Set(catalog.map(chapter => chapter.id))
 app.use(helmet({ contentSecurityPolicy: dev ? false : {
   directives: { upgradeInsecureRequests: null, mediaSrc: ["'self'", 'blob:'] },
 } }))
-app.use('/source-images', express.static(resolve(root, 'content', '八年级物理原文图片'), {
+app.use('/source-images', express.static(resolve(root, 'content', 'card-images'), {
   immutable: true, maxAge: '7d', index: false, redirect: false,
 }))
 app.use('/api/v1', api)
@@ -109,14 +109,14 @@ api.post('/auth/logout', (req, res) => {
 })
 
 api.get('/chapters', (_req, res) => {
-  const counts = new Map(db.prepare('SELECT chapter_id, COUNT(*) AS total FROM cards GROUP BY chapter_id').all()
+  const counts = new Map(db.prepare("SELECT chapter_id, COUNT(*) AS total FROM cards WHERE id NOT LIKE 'source-%' GROUP BY chapter_id").all()
     .map(row => [row.chapter_id, row.total]))
   res.json(catalog.map(chapter => ({ ...chapter, count: counts.get(chapter.id) || 0 })))
 })
 api.get('/cards', (req, res) => {
   const chapter = req.query.chapterId === undefined ? null : Number(req.query.chapterId)
   if (chapter !== null && !chapterIds.has(chapter)) return apiError(res, 400, '章节无效。')
-  const cards = db.prepare(`SELECT ${cardSummary} FROM cards WHERE (? IS NULL OR chapter_id=?)
+  const cards = db.prepare(`SELECT ${cardSummary} FROM cards WHERE id NOT LIKE 'source-%' AND (? IS NULL OR chapter_id=?)
     ORDER BY chapter_id, source_start IS NULL, source_start, rowid`).all(chapter, chapter)
   const search = tidy(req.query.q).toLowerCase().slice(0, 80)
   res.json(search ? cards.filter(card => `${card.title} ${card.section} ${card.prompt}`.toLowerCase().includes(search)) : cards)
@@ -124,14 +124,14 @@ api.get('/cards', (req, res) => {
 api.get('/cards/draw', (req, res) => {
   const chapter = req.query.chapterId === undefined ? null : Number(req.query.chapterId)
   if (chapter !== null && !chapterIds.has(chapter)) return apiError(res, 400, '章节无效。')
-  const cards = db.prepare(`SELECT ${cardSummary} FROM cards WHERE (? IS NULL OR chapter_id=?)`).all(chapter, chapter)
+  const cards = db.prepare(`SELECT ${cardSummary} FROM cards WHERE id NOT LIKE 'source-%' AND (? IS NULL OR chapter_id=?)`).all(chapter, chapter)
   const candidates = cards.filter(card => card.id !== req.query.exclude)
   const pool = candidates.length ? candidates : cards
   if (!pool.length) return apiError(res, 404, '这个范围暂无卡片。')
   res.json(pool[randomInt(pool.length)])
 })
 api.get('/cards/:id', (req, res) => {
-  const card = db.prepare(`SELECT ${cardSummary} FROM cards WHERE id=?`).get(req.params.id)
+  const card = db.prepare(`SELECT ${cardSummary} FROM cards WHERE id=? AND id NOT LIKE 'source-%'`).get(req.params.id)
   if (!card) return apiError(res, 404, '未找到卡片。')
   res.json(card)
 })
@@ -204,7 +204,7 @@ api.post('/recordings', requireLogin, express.raw({ type: 'audio/*', limit: '20m
   if (!Object.hasOwn(mimeSignatures, mime) || !Buffer.isBuffer(audio) || audio.length < 16 || !mimeSignatures[mime](audio)) {
     return apiError(res, 415, '无法识别这段音频，请上传 WebM、M4A、OGG、WAV 或 MP3。')
   }
-  if (!db.prepare('SELECT 1 FROM cards WHERE id=?').get(cardId)) return apiError(res, 404, '未找到卡片。')
+  if (!db.prepare("SELECT 1 FROM cards WHERE id=? AND id NOT LIKE 'source-%'").get(cardId)) return apiError(res, 404, '未找到卡片。')
   const idempotencyKey = req.get('Idempotency-Key')
   if (idempotencyKey && !/^[a-zA-Z0-9_-]{16,80}$/.test(idempotencyKey)) return apiError(res, 400, '提交标识无效。')
   const id = idempotencyKey ? hashToken(`${req.user.id}:${idempotencyKey}`) : randomUUID()

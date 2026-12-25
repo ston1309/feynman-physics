@@ -1,4 +1,5 @@
 <script setup>
+import ChapterArt from './ChapterArt.vue'
 import { computed, onMounted, ref } from 'vue'
 import {
   BookOpen, ClipboardCheck, LogIn, LogOut, Mic, Plus, Search, Shuffle, Sparkle, X,
@@ -154,7 +155,7 @@ async function cardSaved(created) {
             <p v-else-if="error" class="error" role="alert">{{ error }} <button type="button" class="text-button" @click="loadCatalog">重试</button></p>
             <div v-else class="chapter-grid">
               <button v-for="item in chapters" :key="item.id" type="button" class="chapter-tile" :class="`chapter-${item.id}`" @click="navigate('library', item.id)">
-                <span class="chapter-art" aria-hidden="true"></span>
+                <ChapterArt :chapter-id="item.id" />
                 <strong>{{ item.title }}</strong>
                 <span class="chapter-count">第{{ chapterNumber(item.id) }}章 · {{ item.count }} 张卡</span>
               </button>
@@ -182,7 +183,7 @@ async function cardSaved(created) {
             <h2><span v-if="!chapter" class="chapter-tag">第{{ chapterNumber(group.chapterId) }}章</span>{{ group.section }}</h2>
             <div class="library-grid">
               <button v-for="item in group.cards" :key="item.id" type="button" class="library-card" :class="'chapter-' + item.chapterId" @click="card = item">
-                <span class="library-card-art" aria-hidden="true"><span class="chapter-art"></span></span>
+                <span class="library-card-art" aria-hidden="true"><ChapterArt :chapter-id="item.chapterId" /></span>
                 <span class="library-card-title">{{ item.title }}</span>
                 <span class="library-card-prompt">{{ item.prompt }}</span>
                 <span class="library-card-flip" aria-hidden="true"><Sparkle :size="16" :stroke-width="1.4" /></span>

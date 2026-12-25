@@ -1,4 +1,5 @@
 <script setup>
+import ChapterArt from './ChapterArt.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Atom, CheckCircle2, Mic, RefreshCw, Square, Upload, X } from 'lucide-vue-next'
 import { api, chapterNumber, durationLabel } from './api'
@@ -157,7 +158,7 @@ function close() {
           <h2 id="practice-title">{{ card.title }}</h2>
           <p class="practice-question">{{ card.prompt }}</p>
         </div>
-        <span class="question-art chapter-art" :class="'chapter-' + card.chapterId" aria-hidden="true"></span>
+        <ChapterArt class="question-art" :chapter-id="card.chapterId" />
       </article>
       <div class="practice-work">
       <div v-if="state === 'submitted'" class="success-panel">

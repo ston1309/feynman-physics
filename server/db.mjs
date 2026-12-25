@@ -45,9 +45,12 @@ export function openStore(directory) {
     CREATE INDEX IF NOT EXISTS recordings_created ON recordings(created_at DESC);
   `)
   const { catalog, cards, lessons } = readCards()
-  const insert = db.prepare('INSERT OR IGNORE INTO cards VALUES (?,?,?,?,?,?,?,?,?,?)')
+  const insert = db.prepare(`INSERT INTO cards VALUES (?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET reference = excluded.reference
+    WHERE cards.reference <> excluded.reference`)
   db.exec('BEGIN IMMEDIATE')
   try {
+    db.exec("DELETE FROM cards WHERE id LIKE 'source-%' AND id NOT IN (SELECT card_id FROM recordings)")
     for (const card of cards) insert.run(card.id, card.chapterId, card.lessonId, card.section,
       card.title, card.prompt, JSON.stringify(card.points), card.reference, card.start, card.end)
     if (!db.prepare("SELECT 1 FROM users WHERE role = 'admin'").get()) {

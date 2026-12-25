@@ -228,21 +228,11 @@ select {
 }
 .chapter-tile:hover { border-color: var(--gold); transform: translateY(-5px); }
 .chapter-tile:is(:hover, :focus-visible) { box-shadow: 0 0 18px #eab65853; }
-.chapter-art {
-  --art-x: 0%; --art-y: 0%;
-  background-image: url('./assets/chapter-atlas.webp'); background-repeat: no-repeat;
-  background-size: 300% 200%; background-position: var(--art-x) var(--art-y);
-}
-.chapter-2 .chapter-art, .question-art.chapter-2 { --art-x: 50%; }
-.chapter-3 .chapter-art, .question-art.chapter-3 { --art-x: 100%; }
-.chapter-4 .chapter-art, .question-art.chapter-4 { --art-y: 100%; }
-.chapter-5 .chapter-art, .question-art.chapter-5 { --art-x: 50%; --art-y: 100%; }
-.chapter-6 .chapter-art, .question-art.chapter-6 { --art-x: 100%; --art-y: 100%; }
+.chapter-art { background-repeat: no-repeat; }
 .chapter-tile .chapter-art {
-  position: absolute; inset: 0; z-index: -2;
-  /* Cover a 2:3 card with the center of one square atlas cell. */
-  background-size: 450% 200%;
-  background-position-x: calc((100% + var(--art-x) * 12) / 14);
+  position: absolute; inset: 0 0 auto; z-index: -2;
+  width: 100%; aspect-ratio: 1;
+  mask-image: linear-gradient(#000 88%, transparent);
 }
 .chapter-tile::after {
   content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
@@ -468,4 +458,3 @@ audio { display: block; width: 100%; margin: 12px 0 4px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
-

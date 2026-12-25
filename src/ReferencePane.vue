@@ -17,9 +17,9 @@ md.renderer.rules.image = (tokens, index, options, env, self) => {
   let path
   try { path = decodeURIComponent(token.attrGet('src') || '') }
   catch { return '' }
-  const match = path.match(/^八年级物理原文图片\/(上册|下册)\/([\w.-]+\.(?:png|jpe?g|gif|webp))$/i)
+  const match = path.match(/^card-images\/(laotan-\d+-\d+-\d+\.jpg)$/)
   if (!match) return ''
-  token.attrSet('src', `/source-images/${encodeURIComponent(match[1])}/${match[2]}`)
+  token.attrSet('src', '/source-images/' + match[1])
   token.attrSet('loading', 'lazy')
   return imageRule(tokens, index, options, env, self)
 }
@@ -29,14 +29,27 @@ const renderSource = source => md.render(source.replace(/<br\s*\/?>/gi, ' · '))
 const rendered = computed(() => reference.value ? renderSource(reference.value.reference) : '')
 const lessonHtml = computed(() => lesson.value ? renderSource(lesson.value.reference) : '')
 
-async function toggle() {
+function toggle() {
   visible.value = !visible.value
-  if (!visible.value || reference.value) return
+  if (visible.value && !reference.value) loadReference()
+}
+
+async function loadReference() {
+  if (loading.value) return
   loading.value = true
   error.value = ''
-  try { reference.value = await api(`/cards/${props.cardId}/reference`) }
-  catch (err) { error.value = err.message }
-  finally { loading.value = false }
+  try {
+    const data = await api(`/cards/${props.cardId}/reference`)
+    if (!data || typeof data.reference !== 'string' || !Array.isArray(data.points)) {
+      error.value = '暂时无法读取卡片内容，请稍后重试。'
+      return
+    }
+    reference.value = data
+  } catch (err) {
+    error.value = err instanceof TypeError ? '无法连接到网站服务，请稍后重试。' : err.message
+  } finally {
+    loading.value = false
+  }
 }
 
 async function loadLesson(event) {
@@ -50,16 +63,19 @@ async function loadLesson(event) {
 <template>
   <div class="reference">
     <button class="reference-toggle" type="button" :aria-expanded="visible" @click="toggle">
-      <BookOpen :size="18" /> 参考要点与原文 <ChevronDown :size="16" :class="{ rotated: visible }" />
+      <BookOpen :size="18" /> 查看卡片内容 <ChevronDown :size="16" :class="{ rotated: visible }" />
     </button>
     <div v-if="visible" class="reference-body">
-      <p v-if="loading" class="muted">正在读取原文…</p>
-      <p v-if="error" class="error" role="alert">{{ error }}</p>
+      <p v-if="loading" class="muted">正在读取卡片…</p>
+      <p v-if="error" class="error" role="alert">
+        {{ error }}
+        <button v-if="!reference" type="button" class="text-button" @click="loadReference">重试</button>
+      </p>
       <template v-if="reference">
+        <p v-if="!reference.points.length && !rendered && !reference.lessonId" class="muted">这张卡暂无参考内容。</p>
         <div v-if="reference.points.length" class="chips">
           <span v-for="point in reference.points" :key="point" class="chip">{{ point }}</span>
         </div>
-        <p v-if="reference.start" class="source-line">《八年级物理原文逐项转写》 第 {{ reference.start }}–{{ reference.end }} 行</p>
         <div v-if="rendered" class="markdown" v-html="rendered"></div>
         <details v-if="reference.lessonId" class="lesson-source" @toggle="loadLesson">
           <summary>查看本节完整原文与例题</summary>
