@@ -1,6 +1,9 @@
 <script setup>
 import ChapterArt from './ChapterArt.vue'
-import { computed, onMounted, ref, watch } from 'vue'
+import DetectiveArt from './DetectiveArt.vue'
+import CardArtSelector from './CardArtSelector.vue'
+import { computed, onMounted, provide, ref, watch } from 'vue'
+import { cardSkinKey } from './cardSkin'
 import {
   BookOpen, CalendarDays, ClipboardCheck, LogIn, LogOut, Mic, Plus, Search, Shuffle, X,
 } from 'lucide-vue-next'
@@ -40,6 +43,9 @@ const drawing = ref(false)
 const turning = ref(null)
 const error = ref('')
 const notice = ref('')
+const artStyle = ref(localStorage.getItem('physics-card-art-style') === 'physics' ? 'physics' : 'detective')
+provide(cardSkinKey, { style: artStyle })
+watch(artStyle, value => localStorage.setItem('physics-card-art-style', value))
 const total = computed(() => chapters.value.reduce((count, item) => count + item.count, 0))
 const currentChapter = computed(() => chapters.value.find(item => item.id === chapter.value))
 const nav = [
@@ -189,7 +195,7 @@ async function cardSaved(saved) {
 </script>
 
 <template>
-  <div class="shell">
+  <div class="shell" :data-skin="artStyle">
     <div class="workspace">
       <header class="topbar">
         <button type="button" class="brand" @click="navigate(defaultPage)">
@@ -199,6 +205,7 @@ async function cardSaved(saved) {
           <button v-for="item in nav" :key="item.id" type="button" :aria-current="page === item.id ? 'page' : undefined" @click="navigate(item.id)">{{ item.title }}</button>
         </nav>
         <div class="top-actions">
+          <CardArtSelector v-model="artStyle" />
           <button v-if="user?.role === 'admin'" type="button" class="button secondary compact" :aria-current="['admin', 'admin-daily', 'messages'].includes(page) ? 'page' : undefined" @click="navigate('admin')"><ClipboardCheck :size="17" /> 评阅</button>
           <template v-if="user">
             <div class="identity"><span class="avatar">{{ user.name.slice(0, 1) }}</span><strong>{{ user.name }}</strong></div>
@@ -218,8 +225,8 @@ async function cardSaved(saved) {
             <p v-if="loading" class="loading" role="status">正在读取章节…</p>
             <p v-else-if="error" class="error" role="alert">{{ error }} <button type="button" class="text-button" @click="loadCatalog">重试</button></p>
             <div v-else class="chapter-grid">
-              <button v-for="item in chapters" :key="item.id" type="button" class="chapter-tile" :class="`chapter-${item.id}`" @click="navigate('library', item.id)">
-                <span class="chapter-illustration"><ChapterArt :chapter-id="item.id" /></span>
+              <button v-for="item in chapters" :key="item.id" type="button" class="chapter-tile" :class="[`chapter-${item.id}`, { 'detective-tile': artStyle === 'detective' }]" @click="navigate('library', item.id)">
+                <span class="chapter-illustration"><DetectiveArt v-if="artStyle === 'detective'" :chapter-id="item.id" /><ChapterArt v-else :chapter-id="item.id" /></span>
                 <strong>{{ item.title }}</strong>
                 <span class="chapter-count">第{{ chapterNumber(item.id) }}章 · {{ item.count }} 张卡</span>
               </button>
@@ -250,8 +257,8 @@ async function cardSaved(saved) {
           <section v-for="group in cardGroups" :key="`${group.chapterId}-${group.section}`" class="library-group">
             <h2><span v-if="!chapter" class="chapter-tag">第{{ chapterNumber(group.chapterId) }}章</span>{{ group.section }}</h2>
             <div class="chapter-grid">
-              <button v-for="item in group.cards" :key="item.id" type="button" class="chapter-tile library-card" :title="item.title" @click="openCard(item)">
-                <span class="chapter-illustration"><ChapterArt :chapter-id="item.chapterId" /></span>
+              <button v-for="item in group.cards" :key="item.id" type="button" class="chapter-tile library-card" :class="{ 'detective-tile': artStyle === 'detective' }" :title="item.title" @click="openCard(item)">
+                <span class="chapter-illustration"><DetectiveArt v-if="artStyle === 'detective'" :chapter-id="item.chapterId" /><ChapterArt v-else :chapter-id="item.chapterId" /></span>
                 <strong>{{ item.title }}</strong>
               </button>
             </div>

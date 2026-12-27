@@ -1,7 +1,8 @@
 <script setup>
 import { ref } from 'vue'
 import { Shuffle } from 'lucide-vue-next'
-import back from './assets/tarot-back.webp'
+import CardSkin from './CardSkin.vue'
+import { useCardSkin } from './cardSkin'
 import TwinklingStars from './TwinklingStars.vue'
 import { useVisibleMotion } from './useVisibleMotion'
 
@@ -11,6 +12,7 @@ const range = defineModel({ type: [String, Number], default: '' })
 const fan = ref(null)
 const deckVisible = useVisibleMotion(fan, 0.25)
 const positions = ['左侧', '中间', '右侧']
+const { style: skinStyle } = useCardSkin()
 </script>
 
 <template>
@@ -26,7 +28,7 @@ const positions = ['左侧', '中间', '右侧']
           :class="['deck-card-' + index, { turning: turning === index }]" type="button"
           :aria-label="'翻开' + position + '的牌'" :disabled="disabled" :aria-disabled="busy"
           @click="$emit('draw', index)">
-          <img :src="back" width="450" height="675" alt="" draggable="false" />
+          <CardSkin :style-name="skinStyle" :index="skinStyle === 'detective' ? index : null" />
         </button>
       </div>
     </div>

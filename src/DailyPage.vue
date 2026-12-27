@@ -9,7 +9,8 @@ import CardMessage from './CardMessage.vue'
 import TwinklingStars from './TwinklingStars.vue'
 import ZodiacWheel from './ZodiacWheel.vue'
 import { useVisibleMotion } from './useVisibleMotion'
-import back from './assets/tarot-back.webp'
+import CardSkin from './CardSkin.vue'
+import { dailySkinIndex, useCardSkin } from './cardSkin'
 import { dailyToday } from '../shared/daily-dates.js'
 
 const props = defineProps({ user: Object })
@@ -17,6 +18,8 @@ const emit = defineEmits(['login'])
 const today = ref(dailyToday())
 const month = ref(today.value.slice(0, 7))
 const selected = ref(today.value)
+const { style: skinStyle } = useCardSkin()
+const skinIndex = computed(() => dailySkinIndex(selected.value, skinStyle.value))
 const entries = ref([])
 const loading = ref(Boolean(props.user))
 const loadError = ref('')
@@ -150,7 +153,8 @@ function recordingSaved(entry) {
           <button type="button" class="button secondary" @click="loadMonth">重试</button>
         </div>
         <div v-else-if="ownEntry && (!isToday || flipped)" class="daily-entry">
-          <article ref="face" class="daily-face" tabindex="-1" aria-labelledby="daily-face-title">
+          <article ref="face" class="daily-face" tabindex="-1" aria-labelledby="daily-face-title" :class="{ 'daily-face-detective': skinStyle === 'detective' }">
+            <CardSkin v-if="skinStyle === 'detective'" :style-name="skinStyle" :index="skinIndex" />
             <time :datetime="ownEntry.day">{{ label(ownEntry.day) }}</time>
             <h2 id="daily-face-title">{{ isToday ? '今日学习牌' : '学习回顾' }}</h2>
             <div v-if="ownEntry.duration !== null" class="daily-playback">
@@ -164,7 +168,7 @@ function recordingSaved(entry) {
           <CardMessage v-if="user?.role === 'student'" :key="ownEntry.day" :card-key="'daily:' + ownEntry.day" />
         </div>
         <div v-else-if="isToday" class="daily-entry">
-          <button class="daily-card-back" type="button" aria-label="翻开牌背" @click="flipCard"><img :src="back" width="450" height="675" alt="" /></button>
+          <button class="daily-card-back" type="button" aria-label="翻开牌背" @click="flipCard"><CardSkin :style-name="skinStyle" :index="skinStyle === 'detective' ? skinIndex : null" /></button>
           <button ref="reopen" class="button primary daily-open" type="button" @click="flipCard">{{ ownEntry ? '翻开今日学习牌' : '翻开今日空白牌' }}</button>
           <p v-if="!user" class="muted">可以先录音，上传时再登录或注册。</p>
         </div>

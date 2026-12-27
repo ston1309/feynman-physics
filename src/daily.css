@@ -52,6 +52,12 @@
 .daily-face > time { font-size: .8rem; color: #69513b; }
 .daily-face > h2 { font: 700 clamp(1.05rem, 2.1vw, 1.45rem) / 1.4 var(--display); }
 .daily-face :focus-visible { outline-color: #794d22; outline-offset: 2px; }
+.daily-face.daily-face-detective { background: #101b2a; color: var(--ink); color-scheme: dark; outline-color: var(--metal); overflow: hidden; }
+.daily-face-detective > .card-skin { position: absolute; inset: 0; z-index: 0; opacity: .38; }
+.daily-face-detective::after { content: ''; position: absolute; inset: 0; background: linear-gradient(#0b1420c9, #0b14208c 45%, #0b1420a8); pointer-events: none; }
+.daily-face-detective > :not(.card-skin) { position: relative; z-index: 1; }
+.daily-face-detective > time, .daily-face-detective .daily-playback { color: var(--gold); }
+.daily-face-detective :focus-visible { outline-color: var(--focus); }
 .daily-playback { display: grid; justify-items: center; gap: 6px; margin-block: auto; color: #69513b; }
 .daily-playback audio, .daily-admin-list audio { width: 100%; max-width: 360px; }
 .daily-written { white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; }

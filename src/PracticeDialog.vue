@@ -1,6 +1,8 @@
 <script setup>
 import ChapterArt from './ChapterArt.vue'
-import { nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import CardSkin from './CardSkin.vue'
+import { dailySkinIndex, detectivePortraits, useCardSkin } from './cardSkin'
 import { Atom, CheckCircle2, Mic, Pencil, X } from 'lucide-vue-next'
 import { api, chapterNumber } from './api'
 import ReferencePane from './ReferencePane.vue'
@@ -12,6 +14,10 @@ const emit = defineEmits(['close', 'login', 'submitted', 'daily-saved', 'edit'])
 const dialog = ref()
 const recorder = ref()
 const submitted = ref(false)
+const { style: skinStyle } = useCardSkin()
+const portraitIndex = computed(() => props.dailyDay
+  ? dailySkinIndex(props.dailyDay, skinStyle.value)
+  : (Number(props.card.chapterId || 1) - 1) % detectivePortraits.length)
 onMounted(() => dialog.value.showModal())
 
 async function save(blob, params, key) {
@@ -40,14 +46,15 @@ function close() {
   <dialog ref="dialog" class="dialog practice-dialog" aria-labelledby="practice-title" @cancel.prevent="close">
     <button type="button" class="icon-button practice-close" aria-label="关闭" @click="close"><X :size="22" /></button>
     <div class="practice-layout">
-      <article class="question-card">
+      <article class="question-card" :class="{ 'question-detective': skinStyle === 'detective' }">
         <div class="question-copy">
           <Atom class="question-emblem" :size="32" :stroke-width="1.1" aria-hidden="true" />
           <p class="question-series">{{ dailyDay ? card.section : `第${chapterNumber(card.chapterId)}章 · ${card.section}` }}</p>
           <h2 id="practice-title">{{ card.title }}</h2>
           <p class="practice-question">{{ card.prompt }}</p>
         </div>
-        <ChapterArt v-if="!dailyDay" class="question-art" :chapter-id="card.chapterId" />
+        <CardSkin v-if="skinStyle === 'detective'" class="question-portrait" :style-name="skinStyle" :index="portraitIndex" />
+        <ChapterArt v-else-if="!dailyDay" class="question-art" :chapter-id="card.chapterId" />
       </article>
       <div class="practice-work">
       <div v-if="submitted" class="success-panel">
