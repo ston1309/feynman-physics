@@ -2,10 +2,13 @@ import { inject } from 'vue'
 
 export const cardSkinKey = Symbol('cardSkin')
 export const detectivePortraits = ['conan', 'haibara', 'heiji', 'ran', 'megure', 'agasa', 'shinichi']
+export const damPortraits = ['vyron', 'luna', 'stinger', 'shepherd', 'hackclaw']
 export const physicsPortraits = [3, 6, 9, 4, 25, 12]
 
 export function skinCount(style) {
-  return style === 'detective' ? detectivePortraits.length : physicsPortraits.length
+  if (style === 'detective') return detectivePortraits.length
+  if (style === 'dam') return damPortraits.length
+  return physicsPortraits.length
 }
 
 // A date picks the same artwork across reloads and devices.

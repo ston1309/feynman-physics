@@ -167,7 +167,7 @@ function recordingSaved(entry) {
           <CardMessage v-if="user?.role === 'student'" :key="ownEntry.day" :card-key="'daily:' + ownEntry.day" />
         </div>
         <div v-else-if="isToday" class="daily-entry">
-          <button class="daily-card-back" type="button" aria-label="翻开牌背" @click="flipCard"><CardSkin :style-name="skinStyle" :index="skinStyle === 'detective' ? skinIndex : null" /></button>
+          <button class="daily-card-back" type="button" aria-label="翻开牌背" @click="flipCard"><CardSkin :style-name="skinStyle" :index="skinStyle === 'physics' ? null : skinIndex" /></button>
           <button ref="reopen" class="button primary daily-open" type="button" @click="flipCard">{{ ownEntry ? '翻开今日学习牌' : '翻开今日空白牌' }}</button>
           <p v-if="!user" class="muted">可以先录音，上传时再登录或注册。</p>
         </div>

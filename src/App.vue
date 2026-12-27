@@ -1,6 +1,7 @@
 <script setup>
 import ChapterArt from './ChapterArt.vue'
 import DetectiveArt from './DetectiveArt.vue'
+import CardSkin from './CardSkin.vue'
 import CardArtSelector from './CardArtSelector.vue'
 import { computed, onMounted, provide, ref, watch } from 'vue'
 import { cardSkinKey } from './cardSkin'
@@ -43,7 +44,8 @@ const drawing = ref(false)
 const turning = ref(null)
 const error = ref('')
 const notice = ref('')
-const artStyle = ref(localStorage.getItem('physics-card-art-style') === 'detective' ? 'detective' : 'physics')
+const savedStyle = localStorage.getItem('physics-card-art-style')
+const artStyle = ref(['detective', 'dam'].includes(savedStyle) ? savedStyle : 'physics')
 provide(cardSkinKey, { style: artStyle })
 watch(artStyle, value => localStorage.setItem('physics-card-art-style', value))
 const total = computed(() => chapters.value.reduce((count, item) => count + item.count, 0))
@@ -225,8 +227,8 @@ async function cardSaved(saved) {
             <p v-if="loading" class="loading" role="status">正在读取章节…</p>
             <p v-else-if="error" class="error" role="alert">{{ error }} <button type="button" class="text-button" @click="loadCatalog">重试</button></p>
             <div v-else class="chapter-grid">
-              <button v-for="item in chapters" :key="item.id" type="button" class="chapter-tile" :class="[`chapter-${item.id}`, { 'detective-tile': artStyle === 'detective' }]" @click="navigate('library', item.id)">
-                <span class="chapter-illustration"><DetectiveArt v-if="artStyle === 'detective'" :chapter-id="item.id" /><ChapterArt v-else :chapter-id="item.id" /></span>
+              <button v-for="item in chapters" :key="item.id" type="button" class="chapter-tile" :class="[`chapter-${item.id}`, { 'detective-tile': artStyle !== 'physics' }]" @click="navigate('library', item.id)">
+                <span class="chapter-illustration"><CardSkin v-if="artStyle === 'dam'" :style-name="artStyle" :index="item.id - 1" /><DetectiveArt v-else-if="artStyle === 'detective'" :chapter-id="item.id" /><ChapterArt v-else :chapter-id="item.id" /></span>
                 <strong>{{ item.title }}</strong>
                 <span class="chapter-count">第{{ chapterNumber(item.id) }}章 · {{ item.count }} 张卡</span>
               </button>
@@ -257,8 +259,8 @@ async function cardSaved(saved) {
           <section v-for="group in cardGroups" :key="`${group.chapterId}-${group.section}`" class="library-group">
             <h2><span v-if="!chapter" class="chapter-tag">第{{ chapterNumber(group.chapterId) }}章</span>{{ group.section }}</h2>
             <div class="chapter-grid">
-              <button v-for="item in group.cards" :key="item.id" type="button" class="chapter-tile library-card" :class="{ 'detective-tile': artStyle === 'detective' }" :title="item.title" @click="openCard(item)">
-                <span class="chapter-illustration"><DetectiveArt v-if="artStyle === 'detective'" :chapter-id="item.chapterId" /><ChapterArt v-else :chapter-id="item.chapterId" /></span>
+              <button v-for="item in group.cards" :key="item.id" type="button" class="chapter-tile library-card" :class="{ 'detective-tile': artStyle !== 'physics' }" :title="item.title" @click="openCard(item)">
+                <span class="chapter-illustration"><CardSkin v-if="artStyle === 'dam'" :style-name="artStyle" :index="item.chapterId - 1" /><DetectiveArt v-else-if="artStyle === 'detective'" :chapter-id="item.chapterId" /><ChapterArt v-else :chapter-id="item.chapterId" /></span>
                 <strong>{{ item.title }}</strong>
               </button>
             </div>

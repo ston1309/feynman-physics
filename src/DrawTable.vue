@@ -28,7 +28,7 @@ const { style: skinStyle } = useCardSkin()
           :class="['deck-card-' + index, { turning: turning === index }]" type="button"
           :aria-label="'翻开' + position + '的牌'" :disabled="disabled" :aria-disabled="busy"
           @click="$emit('draw', index)">
-          <CardSkin :style-name="skinStyle" :index="skinStyle === 'detective' ? index : null" />
+          <CardSkin :style-name="skinStyle" :index="skinStyle === 'physics' ? null : index" />
         </button>
       </div>
     </div>

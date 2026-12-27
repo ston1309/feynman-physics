@@ -2,7 +2,7 @@
 import ChapterArt from './ChapterArt.vue'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import CardSkin from './CardSkin.vue'
-import { dailySkinIndex, detectivePortraits, useCardSkin } from './cardSkin'
+import { dailySkinIndex, skinCount, useCardSkin } from './cardSkin'
 import { Atom, CheckCircle2, Mic, Pencil, X } from 'lucide-vue-next'
 import { api, chapterNumber } from './api'
 import ReferencePane from './ReferencePane.vue'
@@ -17,7 +17,7 @@ const submitted = ref(false)
 const { style: skinStyle } = useCardSkin()
 const portraitIndex = computed(() => props.dailyDay
   ? dailySkinIndex(props.dailyDay, skinStyle.value)
-  : (Number(props.card.chapterId || 1) - 1) % detectivePortraits.length)
+  : (Number(props.card.chapterId || 1) - 1) % skinCount(skinStyle.value))
 onMounted(() => dialog.value.showModal())
 
 async function save(blob, params, key) {
@@ -53,7 +53,7 @@ function close() {
           <h2 id="practice-title">{{ card.title }}</h2>
           <p class="practice-question">{{ card.prompt }}</p>
         </div>
-        <CardSkin v-if="skinStyle === 'detective'" class="question-art question-portrait" :style-name="skinStyle" :index="portraitIndex" />
+        <CardSkin v-if="skinStyle !== 'physics'" class="question-art question-portrait" :style-name="skinStyle" :index="portraitIndex" />
         <ChapterArt v-else-if="!dailyDay" class="question-art" :chapter-id="card.chapterId" />
       </article>
       <div class="practice-work">
