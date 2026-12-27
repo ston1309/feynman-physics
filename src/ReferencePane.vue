@@ -4,7 +4,8 @@ import MarkdownIt from 'markdown-it'
 import { BookOpen, ChevronDown } from 'lucide-vue-next'
 import { api, base } from './api'
 
-const props = defineProps({ cardId: { type: String, required: true } })
+const props = defineProps({ cardId: { type: String, required: true }, guest: Boolean })
+defineEmits(['login'])
 const visible = ref(false)
 const loading = ref(false)
 const reference = ref(null)
@@ -69,7 +70,8 @@ async function loadLesson(event) {
       <p v-if="loading" class="muted">正在读取卡片…</p>
       <p v-if="error" class="error" role="alert">
         {{ error }}
-        <button v-if="!reference" type="button" class="text-button" @click="loadReference">重试</button>
+        <button v-if="guest" type="button" class="text-button" @click="$emit('login')">登录或注册</button>
+        <button v-else-if="!reference" type="button" class="text-button" @click="loadReference">重试</button>
       </p>
       <template v-if="reference">
         <p v-if="!reference.points.length && !rendered && !reference.lessonId" class="muted">这张卡暂无参考内容。</p>
@@ -77,7 +79,7 @@ async function loadLesson(event) {
           <span v-for="point in reference.points" :key="point" class="chip">{{ point }}</span>
         </div>
         <div v-if="rendered" class="markdown" v-html="rendered"></div>
-        <details v-if="reference.lessonId" class="lesson-source" @toggle="loadLesson">
+        <details v-if="reference.lessonId && !guest" class="lesson-source" @toggle="loadLesson">
           <summary>查看本节完整原文与例题</summary>
           <div v-if="lesson" class="markdown" v-html="lessonHtml"></div>
           <p v-else-if="!error" class="muted">正在读取…</p>

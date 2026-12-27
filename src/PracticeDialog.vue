@@ -60,7 +60,7 @@ function close() {
         <div class="record-title"><Mic :size="26" :stroke-width="1.6" /><h3>录音讲解</h3></div>
         <p class="record-guide">{{ dailyDay ? '试着说出一个概念、一个例子，或一个还没想通的问题。' : '用自己的话说清概念、原因和一个例子。' }}录音仅本人和管理员可听。</p>
       </VoiceRecorder>
-      <ReferencePane v-if="!dailyDay" :card-id="card.id" />
+      <ReferencePane v-if="!dailyDay" :key="user?.id" :card-id="card.id" :guest="!user" @login="emit('login')" />
       <CardMessage v-if="user?.role === 'student'" :key="user.id + ':' + submitted"
         :card-key="dailyDay ? 'daily:' + dailyDay : card.id" />
       <button v-if="!dailyDay && user?.role === 'admin' && recorder?.state === 'idle'" type="button"

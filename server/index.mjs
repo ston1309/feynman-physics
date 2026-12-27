@@ -81,7 +81,7 @@ const requireLogin = (req, res, next) => req.user ? next() : apiError(res, 401, 
 const requireAdmin = (req, res, next) => req.user?.role === 'admin' ? next() : apiError(res, 403, '需要管理员权限。')
 const tidy = value => typeof value === 'string' ? value.trim() : ''
 
-const { limitRegistration, saveRecording, limitReads } = createLimits(db, apiError)
+const { limitRegistration, saveRecording, limitReads, limitGuestCards, allowReference, hasReference } = createLimits(db, apiError)
 mountDailyCards(api, { db, requireLogin, requireAdmin, apiError, saveRecording })
 
 api.get('/session', (req, res) => res.json({ user: req.user || null }))
@@ -232,8 +232,19 @@ api.put('/admin/accounts/:id/approval', requireAdmin, (req, res) => {
   res.json({ status })
 })
 
-api.use(['/chapters', '/cards', '/lessons', '/source-images'], requireLogin, limitReads)
-api.use('/source-images', express.static(resolve(root, 'content', 'card-images'), {
+api.use(['/chapters', '/cards', '/lessons', '/source-images'], limitReads)
+api.use('/lessons', requireLogin)
+const imageDirectory = resolve(root, 'content', 'card-images')
+api.get('/source-images/:filename', (req, res, next) => {
+  if (req.user) return next()
+  const filename = req.params.filename
+  const match = /^(laotan-\d+-\d+)-\d+\.jpg$/.exec(filename)
+  if (!match || !hasReference(req, match[1])) return apiError(res, 401, '请先查看对应卡片内容。')
+  const card = db.prepare('SELECT reference FROM cards WHERE id=?').get(match[1])
+  if (!card?.reference.includes(`(card-images/${filename})`)) return apiError(res, 404, '未找到教材图片。')
+  res.sendFile(filename, { root: imageDirectory, cacheControl: false })
+})
+api.use('/source-images', requireLogin, express.static(imageDirectory, {
   cacheControl: false, index: false, redirect: false, fallthrough: true,
 }))
 api.get('/chapters', (_req, res) => {
@@ -254,7 +265,7 @@ api.get('/cards', (req, res) => {
   res.json(matches.slice(offset, offset + 30).map(({ id, chapterId, lessonId, section, title }) =>
     ({ id, chapterId, lessonId, section, title })))
 })
-api.get('/cards/draw', (req, res) => {
+api.get('/cards/draw', limitGuestCards, (req, res) => {
   const chapter = req.query.chapterId === undefined ? null : Number(req.query.chapterId)
   if (chapter !== null && !chapterIds.has(chapter)) return apiError(res, 400, '章节无效。')
   const cards = db.prepare(`SELECT ${cardSummary} FROM cards WHERE (? IS NULL OR chapter_id=?)`).all(chapter, chapter)
@@ -263,7 +274,7 @@ api.get('/cards/draw', (req, res) => {
   if (!pool.length) return apiError(res, 404, '这个范围暂无卡片。')
   res.json(pool[randomInt(pool.length)])
 })
-api.get('/cards/:id', (req, res) => {
+api.get('/cards/:id', limitGuestCards, (req, res) => {
   const card = db.prepare(`SELECT ${cardSummary} FROM cards WHERE id=?`).get(req.params.id)
   if (!card) return apiError(res, 404, '未找到卡片。')
   res.json(card)
@@ -272,6 +283,7 @@ api.get('/cards/:id/reference', (req, res) => {
   const row = db.prepare(`SELECT points, reference, lesson_id AS lessonId,
     source_start AS start, source_end AS end FROM cards WHERE id=?`).get(req.params.id)
   if (!row) return apiError(res, 404, '未找到卡片。')
+  if (!allowReference(req, res, req.params.id)) return
   res.json({ ...row, points: JSON.parse(row.points) })
 })
 api.get('/lessons/:id', (req, res) => {

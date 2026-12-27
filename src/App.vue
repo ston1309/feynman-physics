@@ -65,7 +65,7 @@ const cardGroups = computed(() => {
 let catalogRequest = 0
 async function loadCatalog() {
   const request = ++catalogRequest
-  if (!user.value || !['home', 'library'].includes(page.value)) return
+  if (!['home', 'library'].includes(page.value)) return
   loading.value = true
   error.value = ''
   const params = new URLSearchParams({ offset: String(offset.value), q: query.value.trim() })
@@ -89,7 +89,7 @@ async function loadCatalog() {
 }
 watch([chapter, query], () => { offset.value = 0 }, { flush: 'sync' })
 watch([page, chapter, query, offset, user], ([, , term], previous, onCleanup) => {
-  if (!user.value || !['home', 'library'].includes(page.value)) {
+  if (!['home', 'library'].includes(page.value)) {
     ++catalogRequest
     loading.value = false
     return
@@ -210,12 +210,7 @@ async function cardSaved(saved) {
 
       <main class="main" :class="{ 'home-main': page === 'home', 'library-main': page === 'library', 'daily-main': page === 'daily' }">
         <p v-if="notice" class="notice" role="status">{{ notice }} <button type="button" class="icon-button" aria-label="关闭提示" @click="notice = ''"><X :size="16" /></button></p>
-        <div v-if="!user && (page === 'home' || page === 'library')" class="empty">
-          <BookOpen :size="28" />
-          <h3>登录后即可{{ page === 'home' ? '抽卡练习' : '查看章节卡库' }}</h3>
-          <button class="button primary" type="button" @click="auth = true"><LogIn :size="17" /> 登录或注册</button>
-        </div>
-        <template v-else-if="page === 'home'">
+        <template v-if="page === 'home'">
           <div class="zodiac-background" aria-hidden="true"><ZodiacWheel /><MeteorBackdrop /></div>
           <DrawTable v-model="range" :chapters="chapters" :busy="drawing" :disabled="loading || !total" :turning="turning" @draw="draw" />
           <section class="chapter-section" aria-labelledby="chapter-title">
