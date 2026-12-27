@@ -16,6 +16,7 @@ import solarSeal from './assets/solar-seal.png'
 import NewCardDialog from './NewCardDialog.vue'
 import PracticeDialog from './PracticeDialog.vue'
 import RecordsPanel from './RecordsPanel.vue'
+import MessageBoard from './MessageBoard.vue'
 
 const chapters = ref([])
 const cards = ref([])
@@ -157,7 +158,7 @@ async function logout() {
     chapters.value = []
     cards.value = []
     matches.value = 0
-    if (['admin', 'admin-daily'].includes(page.value)) navigate(defaultPage)
+    if (['admin', 'admin-daily', 'messages'].includes(page.value)) navigate(defaultPage)
   } catch (err) { notice.value = err.message }
 }
 function signedIn(account) {
@@ -198,7 +199,7 @@ async function cardSaved(saved) {
           <button v-for="item in nav" :key="item.id" type="button" :aria-current="page === item.id ? 'page' : undefined" @click="navigate(item.id)">{{ item.title }}</button>
         </nav>
         <div class="top-actions">
-          <button v-if="user?.role === 'admin'" type="button" class="button secondary compact" :aria-current="['admin', 'admin-daily'].includes(page) ? 'page' : undefined" @click="navigate('admin')"><ClipboardCheck :size="17" /> 评阅</button>
+          <button v-if="user?.role === 'admin'" type="button" class="button secondary compact" :aria-current="['admin', 'admin-daily', 'messages'].includes(page) ? 'page' : undefined" @click="navigate('admin')"><ClipboardCheck :size="17" /> 评阅</button>
           <template v-if="user">
             <div class="identity"><span class="avatar">{{ user.name.slice(0, 1) }}</span><strong>{{ user.name }}</strong></div>
             <button type="button" class="icon-button" aria-label="退出登录" @click="logout"><LogOut :size="18" /></button>
@@ -267,17 +268,19 @@ async function cardSaved(saved) {
           </div>
         </template>
 
+        <MessageBoard v-else-if="page === 'messages' && user?.role === 'admin'" @reviews="navigate('admin')" />
         <template v-else>
           <div class="page-heading page-actions">
             <div><h1>{{ headings[page][0] }}</h1><p>{{ headings[page][1] }}</p></div>
             <div v-if="page === 'admin' && user?.role === 'admin'" class="page-buttons">
               <button type="button" class="button secondary" @click="accountReview = true">账号审核</button>
+              <button type="button" class="button secondary" @click="navigate('messages')">用户留言</button>
               <button type="button" class="button secondary" @click="navigate('admin-daily')"><CalendarDays :size="17" /> 学习牌记录</button>
               <button type="button" class="button primary" @click="newCard = true"><Plus :size="19" /> 添加知识卡</button>
             </div>
           </div>
           <div v-if="!user" class="empty"><span class="round-icon"><Mic :size="24" /></span><h3>登录后查看讲解记录</h3><button class="button primary" type="button" @click="auth = true"><LogIn :size="17" /> 登录</button></div>
-          <RecordsPanel v-else :key="page" :admin="page === 'admin'" @browse="navigate('home')" />
+          <RecordsPanel v-else :key="page" :admin="page === 'admin'" :student="user.role === 'student'" @browse="navigate('home')" />
         </template>
       </main>
     </div>

@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { ClipboardCheck } from 'lucide-vue-next'
 import { api, base, durationLabel } from './api'
 import DailyCalendar from './DailyCalendar.vue'
+import CardMessage from './CardMessage.vue'
 import { dailyToday } from '../shared/daily-dates.js'
 
 defineEmits(['reviews'])
@@ -89,6 +90,7 @@ function selectMonth(next) {
             <audio v-if="row.duration !== null" :src="`${base}/admin/daily-cards/${row.day}/audio/${row.userId}`"
               controls preload="none" :aria-label="`播放${row.name}的学习录音`"></audio>
             <p v-if="row.content" class="daily-written">{{ row.content }}</p>
+            <CardMessage :card-key="'daily:' + row.day" :user-id="row.userId" />
           </details>
         </div>
         <nav v-if="!busy && (offset || hasMore)" class="pagination" aria-label="学习牌记录分页">

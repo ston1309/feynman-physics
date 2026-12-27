@@ -25,7 +25,6 @@ const userFields = 'id, username, name, role'
 const apiError = (res, status, message) => res.status(status).json({ message })
 const hashToken = token => createHash('sha256').update(token).digest('hex')
 const cookieName = 'feynman_session'
-const passwordPattern = /^.{8,128}$/su
 const chapterIds = new Set(catalog.map(chapter => chapter.id))
 
 app.use(helmet({ contentSecurityPolicy: dev ? false : {
@@ -92,8 +91,8 @@ api.post('/auth/register', limitAuth, limitRegistration, (req, res) => {
   const wechat = tidy(req.body?.wechat)
   const password = req.body?.password
   if (!/^[a-z0-9_]{3,24}$/.test(username) || !name || name.length > 24 ||
-      typeof password !== 'string' || !passwordPattern.test(password)) {
-    return apiError(res, 400, '账号须为 3–24 位字母、数字或下划线，昵称 1–24 字，密码 8–128 位。')
+      typeof password !== 'string' || !password) {
+    return apiError(res, 400, '账号须为 3–24 位字母、数字或下划线，昵称 1–24 字，密码不能为空。')
   }
   if ((req.body.wechat !== undefined && typeof req.body.wechat !== 'string') ||
       wechat.length > 64 || /[\s\p{Cc}]/u.test(wechat)) {
@@ -109,7 +108,7 @@ const dummyPassword = passwordHash(randomBytes(24).toString('hex'))
 api.post('/auth/login', limitAuth, (req, res) => {
   const username = tidy(req.body?.username).toLowerCase()
   const password = req.body?.password
-  if (typeof password !== 'string' || !passwordPattern.test(password)) return apiError(res, 401, '账号或密码不正确。')
+  if (typeof password !== 'string' || !password) return apiError(res, 401, '账号或密码不正确。')
   const user = db.prepare(`SELECT ${userFields}, password, approval FROM users WHERE username=?`).get(username)
   if (!matchesPassword(password, user?.password ?? dummyPassword) || !user) {
     return apiError(res, 401, '账号或密码不正确。')
@@ -123,6 +122,95 @@ api.post('/auth/login', limitAuth, (req, res) => {
 api.post('/auth/logout', (req, res) => {
   if (req.sessionHash) db.prepare('DELETE FROM sessions WHERE token=?').run(req.sessionHash)
   res.clearCookie(cookieName, cookie).status(204).end()
+})
+
+db.exec(`CREATE TEMP VIEW card_messages AS
+  WITH clips AS (
+    SELECT user_id, card_id AS card_key, id AS revision, created_at AS sent_at, 'recording' AS source
+    FROM current_recordings
+    UNION ALL
+    SELECT user_id, 'daily:' || day, updated_at, updated_at, 'daily' FROM daily_card_audio
+  )
+  SELECT c.*, m.reply, m.replied_at, m.reply_audio IS NOT NULL AS hasReplyAudio,
+    1 AS hasAudio, NULL AS message
+  FROM clips c LEFT JOIN student_messages m
+    ON m.user_id=c.user_id AND m.card_key=c.card_key AND m.revision=c.revision
+  UNION ALL
+  SELECT m.user_id, m.card_key, m.revision, m.sent_at, 'legacy', m.reply, m.replied_at,
+    m.reply_audio IS NOT NULL, m.audio IS NOT NULL, m.message
+  FROM student_messages m
+  WHERE (m.audio IS NOT NULL OR m.message<>'') AND NOT EXISTS (
+    SELECT 1 FROM clips c WHERE c.user_id=m.user_id AND c.card_key=m.card_key
+  )`)
+const messageFields = 'revision, sent_at AS sentAt, replied_at AS repliedAt, hasReplyAudio, hasAudio, message, reply, source'
+const readMessage = db.prepare(`SELECT ${messageFields} FROM card_messages WHERE user_id=? AND card_key=?`)
+const saveReply = db.prepare(`INSERT INTO student_messages (user_id, card_key, revision, message, sent_at, reply_audio, reply_mime, replied_at)
+  VALUES (?,?,?,'',?,?,?,?) ON CONFLICT(user_id, card_key) DO UPDATE SET
+  revision=excluded.revision, sent_at=excluded.sent_at, reply=NULL, reply_audio=excluded.reply_audio,
+  reply_mime=excluded.reply_mime, replied_at=excluded.replied_at`)
+const requireStudent = (req, res, next) => req.user.role === 'student' ? next() : apiError(res, 403, '仅学员可查看自己的回复。')
+
+api.get('/messages/:key', requireLogin, requireStudent, (req, res) => {
+  const entry = readMessage.get(req.user.id, req.params.key)
+  res.json(entry ? { revision: entry.revision, repliedAt: entry.repliedAt, hasReplyAudio: entry.hasReplyAudio } : null)
+})
+function playReply(req, res, owner) {
+  const key = req.params.key
+  const revision = tidy(req.query.revision)
+  const entry = readMessage.get(owner, key)
+  if (!entry?.hasReplyAudio || entry.revision !== revision) return apiError(res, 404, '请刷新后重新播放。')
+  const row = db.prepare('SELECT reply_audio AS audio, reply_mime AS mime FROM student_messages WHERE user_id=? AND card_key=? AND revision=?')
+    .get(owner, key, revision)
+  if (!row?.audio) return apiError(res, 404, '请刷新后重新播放。')
+  return sendAudio(req, res, row)
+}
+api.get('/messages/:key/reply', requireLogin, requireStudent, (req, res) => playReply(req, res, req.user.id))
+api.get('/admin/messages/:id/:key/reply', requireAdmin, (req, res) => playReply(req, res, req.params.id))
+api.get('/admin/messages/:id/:key/message', requireAdmin, (req, res) => {
+  const row = db.prepare('SELECT audio, mime FROM student_messages WHERE user_id=? AND card_key=? AND revision=?')
+    .get(req.params.id, req.params.key, tidy(req.query.revision))
+  if (!row?.audio) return apiError(res, 404, '未找到录音。')
+  return sendAudio(req, res, row)
+})
+api.get('/admin/messages/:id/:key', requireAdmin, (req, res) => {
+  res.json(readMessage.get(req.params.id, req.params.key) ?? null)
+})
+api.get('/admin/messages', requireAdmin, (req, res) => {
+  const offset = Number(req.query.offset ?? 0)
+  if (!Number.isSafeInteger(offset) || offset < 0) return apiError(res, 400, '分页参数无效。')
+  const { user = '', from = '', to = '' } = req.query
+  if (typeof user !== 'string' || user.length > 24) return apiError(res, 400, '请输入有效的账号或昵称。')
+  const validDate = value => typeof value === 'string' && (!value ||
+    (/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) &&
+      new Date(value).toISOString().slice(0, 10) === value))
+  if (!validDate(from) || !validDate(to) || (from && to && from > to)) {
+    return apiError(res, 400, '请选择有效的日期范围。')
+  }
+  const midnight = day => Date.parse(`${day}T00:00:00+08:00`)
+  const start = from ? new Date(midnight(from)).toISOString() : ''
+  const end = to ? new Date(midnight(to) + 86_400_000).toISOString() : ''
+  const keyword = user.trim().toLowerCase()
+  const items = db.prepare(`SELECT u.id AS userId, u.name, u.username, card_key AS cardKey,
+    COALESCE(c.title, '每日一牌 · ' || substr(card_key, 7)) AS title, ${messageFields}
+    FROM card_messages JOIN users u ON u.id=user_id LEFT JOIN cards c ON c.id=card_key
+    WHERE u.role='student' AND (instr(lower(u.username), ?) OR instr(lower(u.name), ?))
+      AND sent_at >= ? AND (?='' OR sent_at < ?)
+    ORDER BY replied_at IS NOT NULL, sent_at DESC, user_id, card_key LIMIT 31 OFFSET ?`)
+    .all(keyword, keyword, start, end, end, offset)
+  res.json({ items: items.slice(0, 30), hasMore: items.length > 30 })
+})
+api.put('/admin/messages/:id/:key', requireAdmin, audioBody, (req, res) => {
+  if (!validDuration(Number(req.query.duration ?? 0))) return apiError(res, 400, '录音时长不能超过 3 分钟。')
+  const { audio, mime, error } = readAudio(req)
+  if (error) return apiError(res, 415, error)
+  const owner = req.params.id
+  const key = req.params.key
+  const revision = tidy(req.query.revision)
+  const entry = readMessage.get(owner, key)
+  if (!entry || entry.revision !== revision) return apiError(res, 409, '学员已更新录音，请刷新后再回复。')
+  const saved = saveRecording(req, res, () =>
+    saveReply.run(owner, key, revision, entry.sentAt, audio, mime, new Date().toISOString()).changes)
+  if (saved) res.json(readMessage.get(owner, key))
 })
 
 api.get('/admin/accounts', requireAdmin, (req, res) => {
@@ -246,7 +334,7 @@ api.put('/cards/:id', requireAdmin, saveCard)
 const recordingFields = `r.id, r.card_id AS cardId, c.title AS cardTitle, c.chapter_id AS chapterId,
   u.name AS studentName, u.username, r.duration, r.created_at AS createdAt,
   r.mastery, r.accuracy, r.clarity, r.transfer, r.feedback, r.reviewed_at AS reviewedAt`
-const recordingsFrom = 'FROM recordings r JOIN cards c ON c.id=r.card_id JOIN users u ON u.id=r.user_id'
+const recordingsFrom = 'FROM current_recordings r JOIN cards c ON c.id=r.card_id JOIN users u ON u.id=r.user_id'
 function listRecordings(req, res, admin) {
   const offset = Number(req.query.offset ?? 0)
   if (!Number.isSafeInteger(offset) || offset < 0) return apiError(res, 400, '分页参数无效。')
@@ -257,7 +345,7 @@ function listRecordings(req, res, admin) {
     OR (?='reviewed' AND r.mastery IS NOT NULL))`
   const params = [userId, userId, status, status, status]
   const total = db.prepare(`SELECT COUNT(*) AS total ${recordingsFrom} ${where}`).get(...params).total
-  const items = db.prepare(`SELECT ${recordingFields}${admin ? ', u.wechat' : ''} ${recordingsFrom} ${where}
+  const items = db.prepare(`SELECT ${recordingFields}${admin ? ', u.wechat, u.id AS userId' : ''} ${recordingsFrom} ${where}
     ORDER BY r.created_at DESC, r.id DESC LIMIT 30 OFFSET ?`).all(...params, offset)
   res.json({ items, total })
 }
@@ -288,7 +376,7 @@ api.post('/recordings', requireLogin, audioBody, (req, res) => {
   res.status(201).json(row)
 })
 api.get('/recordings/:id/audio', requireLogin, (req, res) => {
-  const row = db.prepare('SELECT user_id, audio, mime FROM recordings WHERE id=?').get(req.params.id)
+  const row = db.prepare('SELECT user_id, audio, mime FROM current_recordings WHERE id=?').get(req.params.id)
   if (!row || (row.user_id !== req.user.id && req.user.role !== 'admin')) return apiError(res, 404, '未找到录音。')
   return sendAudio(req, res, row)
 })
@@ -302,7 +390,7 @@ api.put('/admin/recordings/:id/review', requireAdmin, (req, res) => {
   }
   const reviewedAt = new Date().toISOString()
   const result = db.prepare(`UPDATE recordings SET mastery=?, accuracy=?, clarity=?, transfer=?,
-    feedback=?, reviewed_at=?, reviewer_id=? WHERE id=?`)
+    feedback=?, reviewed_at=?, reviewer_id=? WHERE id IN (SELECT id FROM current_recordings WHERE id=?)`)
     .run(mastery, accuracy, clarity, transfer, feedback, reviewedAt, req.user.id, req.params.id)
   if (!result.changes) return apiError(res, 404, '未找到录音。')
   res.json({ mastery, accuracy, clarity, transfer, feedback, reviewedAt })

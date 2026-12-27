@@ -13,6 +13,6 @@ export async function api(path, { method = 'GET', body, headers = {}, includeTot
 
 export const chapterNumber = id => '一二三四五六'[id - 1] ?? id
 export const durationLabel = value => value ? `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}` : '00:00'
-export const dateLabel = value => new Intl.DateTimeFormat('zh-CN', {
-  dateStyle: 'medium', timeStyle: 'short',
+export const dateLabel = (value, timeZone) => new Intl.DateTimeFormat('zh-CN', {
+  dateStyle: 'medium', timeStyle: 'short', timeZone,
 }).format(new Date(value))

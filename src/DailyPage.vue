@@ -5,6 +5,7 @@ import { api, base, durationLabel } from './api'
 import DailyCalendar from './DailyCalendar.vue'
 import MeteorBackdrop from './MeteorBackdrop.vue'
 import PracticeDialog from './PracticeDialog.vue'
+import CardMessage from './CardMessage.vue'
 import TwinklingStars from './TwinklingStars.vue'
 import ZodiacWheel from './ZodiacWheel.vue'
 import { useVisibleMotion } from './useVisibleMotion'
@@ -139,7 +140,7 @@ function recordingSaved(entry) {
     <header class="daily-heading">
       <h1 id="daily-title">每日一牌</h1>
       <time :datetime="today">{{ label(today) }}</time>
-      <p>合上书本，说说今天还记得的内容。</p>
+      <p>合上书本，说说今天学习了什么...</p>
     </header>
     <div class="daily-layout">
       <section ref="stage" class="daily-stage" :class="{ 'is-lit': cardVisible && !recordingDay }" aria-label="学习牌" tabindex="-1">
@@ -160,6 +161,7 @@ function recordingSaved(entry) {
             <p v-if="ownEntry.content" class="daily-written" tabindex="0">{{ ownEntry.content }}</p>
           </article>
           <button v-if="isToday" ref="reopen" type="button" class="button secondary" @click="openRecorder"><Mic :size="17" /> {{ ownEntry.duration !== null ? '重录今日学习牌' : '录制今日学习牌' }}</button>
+          <CardMessage v-if="user?.role === 'student'" :key="ownEntry.day" :card-key="'daily:' + ownEntry.day" />
         </div>
         <div v-else-if="isToday" class="daily-entry">
           <button class="daily-card-back" type="button" aria-label="翻开牌背" @click="flipCard"><img :src="back" width="450" height="675" alt="" /></button>

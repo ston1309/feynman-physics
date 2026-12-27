@@ -3,8 +3,9 @@ import { onMounted, ref } from 'vue'
 import { AudioLines, ClipboardCheck, Headphones, Mic, X } from 'lucide-vue-next'
 import { api, base, dateLabel, durationLabel } from './api'
 import ReferencePane from './ReferencePane.vue'
+import CardMessage from './CardMessage.vue'
 
-const props = defineProps({ admin: Boolean })
+const props = defineProps({ admin: Boolean, student: Boolean })
 const emit = defineEmits(['browse'])
 const items = ref([])
 const total = ref(0)
@@ -119,6 +120,7 @@ async function review() {
         <p>{{ active.feedback }}</p>
       </div>
       <p v-else class="muted">等待管理员评阅。</p>
+      <CardMessage v-if="student || admin" :card-key="active.cardId" :user-id="active.userId" />
     </div>
   </div>
 </template>

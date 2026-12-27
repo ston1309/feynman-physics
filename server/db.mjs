@@ -25,6 +25,12 @@ export function openStore(directory) {
       id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
       password TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('student','admin'))
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS student_messages (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      card_key TEXT NOT NULL,
+      revision TEXT NOT NULL, message TEXT NOT NULL, sent_at TEXT NOT NULL,
+      reply TEXT, replied_at TEXT, PRIMARY KEY (user_id, card_key)
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS sessions (
       token TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), expires INTEGER NOT NULL
     ) STRICT;
@@ -51,6 +57,13 @@ export function openStore(directory) {
     ) STRICT;
     CREATE INDEX IF NOT EXISTS recordings_user_created ON recordings(user_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS recordings_created ON recordings(created_at DESC);
+    CREATE INDEX IF NOT EXISTS recordings_card_latest ON recordings(user_id, card_id, created_at DESC);
+    CREATE VIEW IF NOT EXISTS current_recordings AS
+      SELECT r.* FROM recordings r WHERE r.rowid = (
+        SELECT latest.rowid FROM recordings latest
+        WHERE latest.user_id=r.user_id AND latest.card_id=r.card_id
+        ORDER BY latest.created_at DESC, latest.rowid DESC LIMIT 1
+      );
     CREATE TABLE IF NOT EXISTS daily_cards (
       user_id TEXT NOT NULL REFERENCES users(id),
       day TEXT NOT NULL,
@@ -77,6 +90,12 @@ export function openStore(directory) {
       AND NOT EXISTS (SELECT 1 FROM edited_cards WHERE card_id = cards.id)`)
   db.exec('BEGIN IMMEDIATE')
   try {
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('student_messages') WHERE name='audio'").get()) {
+      db.exec(`ALTER TABLE student_messages ADD COLUMN audio BLOB;
+        ALTER TABLE student_messages ADD COLUMN mime TEXT;
+        ALTER TABLE student_messages ADD COLUMN reply_audio BLOB;
+        ALTER TABLE student_messages ADD COLUMN reply_mime TEXT;`)
+    }
     if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name='wechat'").get()) {
       db.exec("ALTER TABLE users ADD COLUMN wechat TEXT NOT NULL DEFAULT ''")
     }

@@ -48,7 +48,7 @@ async function submit() {
         <input v-model.trim="form.wechat" maxlength="64" autocomplete="off" autocapitalize="none"
           spellcheck="false" placeholder="选填，仅管理员可见" />
       </label>
-      <label>密码<input v-model="form.password" required type="password" minlength="8" maxlength="128" :autocomplete="register ? 'new-password' : 'current-password'" placeholder="至少 8 位" /></label>
+      <label>密码<input v-model="form.password" required type="password" :autocomplete="register ? 'new-password' : 'current-password'" placeholder="输入密码" /></label>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
       <button class="button primary" :disabled="busy">{{ busy ? '正在提交…' : register ? '提交注册申请' : '登录' }}</button>
       <button class="text-button" type="button" :disabled="busy" @click="register = !register; error = ''">{{ register ? '已有账号，返回登录' : '没有账号？注册学生账号' }}</button>
