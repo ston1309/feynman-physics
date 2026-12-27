@@ -46,14 +46,14 @@ function close() {
   <dialog ref="dialog" class="dialog practice-dialog" aria-labelledby="practice-title" @cancel.prevent="close">
     <button type="button" class="icon-button practice-close" aria-label="关闭" @click="close"><X :size="22" /></button>
     <div class="practice-layout">
-      <article class="question-card" :class="{ 'question-detective': skinStyle === 'detective' }">
+      <article class="question-card">
         <div class="question-copy">
           <Atom class="question-emblem" :size="32" :stroke-width="1.1" aria-hidden="true" />
           <p class="question-series">{{ dailyDay ? card.section : `第${chapterNumber(card.chapterId)}章 · ${card.section}` }}</p>
           <h2 id="practice-title">{{ card.title }}</h2>
           <p class="practice-question">{{ card.prompt }}</p>
         </div>
-        <CardSkin v-if="skinStyle === 'detective'" class="question-portrait" :style-name="skinStyle" :index="portraitIndex" />
+        <CardSkin v-if="skinStyle === 'detective'" class="question-art question-portrait" :style-name="skinStyle" :index="portraitIndex" />
         <ChapterArt v-else-if="!dailyDay" class="question-art" :chapter-id="card.chapterId" />
       </article>
       <div class="practice-work">

@@ -195,7 +195,7 @@ async function cardSaved(saved) {
 </script>
 
 <template>
-  <div class="shell" :data-skin="artStyle">
+  <div class="shell">
     <div class="workspace">
       <header class="topbar">
         <button type="button" class="brand" @click="navigate(defaultPage)">

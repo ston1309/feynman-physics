@@ -153,8 +153,7 @@ function recordingSaved(entry) {
           <button type="button" class="button secondary" @click="loadMonth">重试</button>
         </div>
         <div v-else-if="ownEntry && (!isToday || flipped)" class="daily-entry">
-          <article ref="face" class="daily-face" tabindex="-1" aria-labelledby="daily-face-title" :class="{ 'daily-face-detective': skinStyle === 'detective' }">
-            <CardSkin v-if="skinStyle === 'detective'" :style-name="skinStyle" :index="skinIndex" />
+          <article ref="face" class="daily-face" tabindex="-1" aria-labelledby="daily-face-title">
             <time :datetime="ownEntry.day">{{ label(ownEntry.day) }}</time>
             <h2 id="daily-face-title">{{ isToday ? '今日学习牌' : '学习回顾' }}</h2>
             <div v-if="ownEntry.duration !== null" class="daily-playback">
