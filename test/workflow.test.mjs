@@ -144,10 +144,10 @@ test('students submit private audio and receive a persistent admin review', { ti
   await json('/admin/daily-cards?day=2026-02-30', { token: admin }, 400)
   assert.equal((await request('/admin/recordings', { token: student })).status, 403)
   for (const path of ['/chapters', '/cards', '/cards/draw', '/cards/laotan-01-01',
-    '/cards/laotan-01-01/reference', '/lessons/test', '/source-images/laotan-01-01-1.jpg']) {
+    '/cards/laotan-01-01/reference', '/lessons/test', '/source-images/bohe-01-01-1.jpg']) {
     await json(path, {}, 401)
   }
-  assert.equal((await fetch(origin + '/source-images/laotan-01-01-1.jpg')).status, 404)
+  assert.equal((await fetch(origin + '/source-images/bohe-01-01-1.jpg')).status, 404)
   const chapters = await json('/chapters', { token: student })
   assert.equal(chapters.length, 44)
   assert.equal(chapters.reduce((total, item) => total + item.count, 0), 247)
@@ -164,8 +164,8 @@ test('students submit private audio and receive a persistent admin review', { ti
   assert.equal(card.chapterId, 1)
   assert.notEqual((await json(`/cards/draw?chapterId=1&exclude=${card.id}`, { token: student })).id, card.id)
   const reference = await json('/cards/laotan-01-01/reference', { token: student })
-  assert.match(reference.reference, /card-images\/laotan-01-01-1\.jpg/)
-  const image = await request('/source-images/laotan-01-01-1.jpg', { token: student })
+  assert.match(reference.reference, /card-images\/bohe-01-01-1\.jpg/)
+  const image = await request('/source-images/bohe-01-01-1.jpg', { token: student })
   assert.equal(image.status, 200)
   assert.equal(image.headers.get('Cache-Control'), 'no-store')
   const add = { chapterId: 1, section: '声音是什么', title: '测试知识卡', prompt: '解释音叉怎样发声。', points: ['振动'] }
@@ -251,6 +251,6 @@ test('students submit private audio and receive a persistent admin review', { ti
   await json(route, anotherUpload, 201)
   for (let index = 0; index < 45; index++) await json('/cards?chapterId=1', { token: other })
   await json('/cards/draw', { token: other }, 429)
-  assert.equal((await request('/source-images/laotan-01-01-1.jpg', { token: other })).status, 429)
+  assert.equal((await request('/source-images/bohe-01-01-1.jpg', { token: other })).status, 429)
   assert.equal((await request('/cards/draw', { token: student })).status, 200)
 })

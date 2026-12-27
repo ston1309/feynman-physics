@@ -3,6 +3,10 @@ import { pathToFileURL } from 'node:url'
 
 const cardsFile = new URL('../content/cards.json', import.meta.url)
 
+export function normalizeImageLinks(reference) {
+  return reference.replace(/card-images\/laotan-(\d+-\d+-\d+\.jpg)/g, 'card-images/bohe-$1')
+}
+
 export function readCards() {
   const entries = JSON.parse(readFileSync(cardsFile, 'utf8'))
   const chapters = new Map()

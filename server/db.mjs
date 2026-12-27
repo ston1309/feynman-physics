@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs'
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { readCards } from '../scripts/import-cards.mjs'
+import { readCards, normalizeImageLinks } from '../scripts/import-cards.mjs'
 
 export function passwordHash(password) {
   const salt = randomBytes(16).toString('hex')
@@ -108,6 +108,11 @@ export function openStore(directory) {
       AND id NOT IN (SELECT card_id FROM edited_cards)`)
     for (const card of cards) insert.run(card.id, card.chapterId, card.lessonId, card.section,
       card.title, card.prompt, JSON.stringify(card.points), card.reference, card.start, card.end)
+    const updateReference = db.prepare('UPDATE cards SET reference=? WHERE id=?')
+    for (const row of db.prepare("SELECT id, reference FROM cards WHERE reference LIKE '%card-images/laotan-%'").all()) {
+      const reference = normalizeImageLinks(row.reference)
+      if (reference !== row.reference) updateReference.run(reference, row.id)
+    }
     if (!db.prepare("SELECT 1 FROM users WHERE role = 'admin'").get()) {
       const username = (process.env.ADMIN_USERNAME || 'admin').toLowerCase()
       const configured = process.env.ADMIN_PASSWORD

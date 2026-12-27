@@ -18,7 +18,7 @@ md.renderer.rules.image = (tokens, index, options, env, self) => {
   let path
   try { path = decodeURIComponent(token.attrGet('src') || '') }
   catch { return '' }
-  const match = path.match(/^card-images\/(laotan-\d+-\d+-\d+\.jpg)$/)
+  const match = path.match(/^card-images\/(bohe-\d+-\d+-\d+\.jpg)$/)
   if (!match) return ''
   token.attrSet('src', base + '/source-images/' + match[1])
   token.attrSet('loading', 'lazy')

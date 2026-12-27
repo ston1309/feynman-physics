@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
 import { existsSync } from 'node:fs'
 import { openStore, matchesPassword, passwordHash } from './db.mjs'
+import { normalizeImageLinks } from '../scripts/import-cards.mjs'
 import { mountDailyCards } from './daily-cards.mjs'
 import { createLimits } from './limits.mjs'
 import { audioBody, readAudio, sendAudio, validDuration } from './audio.mjs'
@@ -236,12 +237,15 @@ api.use(['/chapters', '/cards', '/lessons', '/source-images'], limitReads)
 api.use('/lessons', requireLogin)
 const imageDirectory = resolve(root, 'content', 'card-images')
 api.get('/source-images/:filename', (req, res, next) => {
-  if (req.user) return next()
-  const filename = req.params.filename
-  const match = /^(laotan-\d+-\d+)-\d+\.jpg$/.exec(filename)
-  if (!match || !hasReference(req, match[1])) return apiError(res, 401, '请先查看对应卡片内容。')
-  const card = db.prepare('SELECT reference FROM cards WHERE id=?').get(match[1])
-  if (!card?.reference.includes(`(card-images/${filename})`)) return apiError(res, 404, '未找到教材图片。')
+  const filename = req.params.filename.replace(/^laotan-/, 'bohe-')
+  const match = /^bohe-(\d+-\d+)-\d+\.jpg$/.exec(filename)
+  if (!match) return next()
+  if (!req.user) {
+    const cardId = `laotan-${match[1]}`
+    if (!hasReference(req, cardId)) return apiError(res, 401, '请先查看对应卡片内容。')
+    const card = db.prepare('SELECT reference FROM cards WHERE id=?').get(cardId)
+    if (!card?.reference.includes(`(card-images/${filename})`)) return apiError(res, 404, '未找到教材图片。')
+  }
   res.sendFile(filename, { root: imageDirectory, cacheControl: false })
 })
 api.use('/source-images', requireLogin, express.static(imageDirectory, {
@@ -306,7 +310,7 @@ function saveCard(req, res) {
   const title = tidy(req.body?.title)
   const section = tidy(req.body?.section)
   const prompt = tidy(req.body?.prompt)
-  const reference = tidy(req.body?.reference)
+  const reference = normalizeImageLinks(tidy(req.body?.reference))
   if (!chapterIds.has(chapterId) || !title || title.length > 80 || !section || section.length > 40 ||
       !prompt || prompt.length > 1000 || reference.length > 12000 || !Array.isArray(points) ||
       points.length > 10 || points.some(point => !tidy(point) || point.length > 120)) {
